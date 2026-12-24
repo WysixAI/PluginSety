@@ -9,7 +9,7 @@ import {
   authorizeRequest,
   fetchFeedSetsFromFirestore,
   sendJson,
-} from '../../../lib/pluginApi';
+} from '../../../lib/pluginApi.mjs';
 
 function extractParam(req: IncomingMessage, name: string): string {
   const maybeReq = req as IncomingMessage & { query?: Record<string, string | string[]> };
@@ -29,22 +29,29 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  const authResult = await authorizeRequest(req);
-  if (!authResult.ok) {
-    sendJson(res, authResult.status, { authorized: false, error: authResult.error });
-    return;
-  }
+  try {
+    const authResult = await authorizeRequest(req);
+    if (!authResult.ok) {
+      sendJson(res, authResult.status, { authorized: false, error: authResult.error });
+      return;
+    }
 
-  const identifier = extractParam(req, 'identifier');
-  const sets = await fetchFeedSetsFromFirestore(authResult.license.feedId);
-  const found = sets.find(
-    (entry) =>
-      entry.slug === identifier || entry.id === identifier || entry.setId === identifier,
-  );
-  if (!found) {
-    sendJson(res, 404, { error: 'Published set not found' });
-    return;
-  }
+    const identifier = extractParam(req, 'identifier');
+    const sets = await fetchFeedSetsFromFirestore(authResult.license.feedId);
+    const found = sets.find(
+      (entry) =>
+        entry.slug === identifier || entry.id === identifier || entry.setId === identifier,
+    );
+    if (!found) {
+      sendJson(res, 404, { error: 'Published set not found' });
+      return;
+    }
 
-  sendJson(res, 200, found);
+    sendJson(res, 200, found);
+  } catch (err) {
+    sendJson(res, 500, {
+      authorized: false,
+      error: err instanceof Error ? err.message : 'Internal server error',
+    });
+  }
 }

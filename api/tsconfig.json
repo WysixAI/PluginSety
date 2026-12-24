@@ -8,5 +8,5 @@
     "isolatedModules": true,
     "noEmit": true
   },
-  "include": ["./**/*.ts", "../lib/**/*.ts"]
+  "include": ["./**/*.ts", "../lib/**/*.d.mts"]
 }

@@ -12,12 +12,15 @@ import {
 } from 'firebase/auth';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { auth } from '../lib/firebase';
+import { isOwnerEmail } from '../lib/owner';
 
 interface AuthContextValue {
   user: User | null;
+  isOwner: boolean;
   authReady: boolean;
   isSigningIn: boolean;
   authError: string | null;
+  authErrorCode: string | null;
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -63,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
@@ -75,12 +79,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInWithGoogle = async () => {
     setIsSigningIn(true);
     setAuthError(null);
+    setAuthErrorCode(null);
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       await signInWithPopup(auth, provider);
     } catch (error) {
       console.error('Google Sign-In error:', error);
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+          ? error.code
+          : null;
+      setAuthErrorCode(code);
       setAuthError(getAuthErrorMessage(error));
     } finally {
       setIsSigningIn(false);
@@ -91,9 +101,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await firebaseSignOut(auth);
   };
 
+  const isOwner = user ? isOwnerEmail(user.email, user.emailVerified) : false;
+
   return (
     <AuthContext.Provider
-      value={{ user, authReady, isSigningIn, authError, signInWithGoogle, signOut }}
+      value={{
+        user,
+        isOwner,
+        authReady,
+        isSigningIn,
+        authError,
+        authErrorCode,
+        signInWithGoogle,
+        signOut,
+      }}
     >
       {children}
     </AuthContext.Provider>

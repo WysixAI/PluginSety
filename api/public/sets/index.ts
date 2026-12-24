@@ -9,7 +9,7 @@ import {
   authorizeRequest,
   fetchFeedSetsFromFirestore,
   sendJson,
-} from '../../../lib/pluginApi';
+} from '../../../lib/pluginApi.mjs';
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (applySameOriginCors(req, res)) return;
@@ -19,16 +19,23 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  const authResult = await authorizeRequest(req);
-  if (!authResult.ok) {
-    sendJson(res, authResult.status, { authorized: false, error: authResult.error });
-    return;
-  }
+  try {
+    const authResult = await authorizeRequest(req);
+    if (!authResult.ok) {
+      sendJson(res, authResult.status, { authorized: false, error: authResult.error });
+      return;
+    }
 
-  const sets = await fetchFeedSetsFromFirestore(authResult.license.feedId);
-  sendJson(res, 200, {
-    authorized: true,
-    count: sets.length,
-    sets,
-  });
+    const sets = await fetchFeedSetsFromFirestore(authResult.license.feedId);
+    sendJson(res, 200, {
+      authorized: true,
+      count: sets.length,
+      sets,
+    });
+  } catch (err) {
+    sendJson(res, 500, {
+      authorized: false,
+      error: err instanceof Error ? err.message : 'Internal server error',
+    });
+  }
 }

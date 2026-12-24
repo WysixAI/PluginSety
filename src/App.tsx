@@ -3,15 +3,17 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   KeyRound,
   LayoutDashboard,
+  LogIn,
   LogOut,
   SquarePen,
   UploadCloud,
   type LucideIcon,
 } from 'lucide-react';
+import { CloudSignInCard } from './components/CloudSignInCard';
 import { CreatorLibrary } from './components/CreatorLibrary';
 import { LicenceView } from './components/LicenceView';
 import { PublishView } from './components/PublishView';
@@ -23,27 +25,39 @@ interface Category {
   id: CategoryId;
   label: string;
   icon: LucideIcon;
+  ownerOnly?: boolean;
 }
 
 const CATEGORIES: Category[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'creator', label: 'Creator', icon: SquarePen },
-  { id: 'publish', label: 'Publish', icon: UploadCloud },
-  { id: 'licence', label: 'Licence', icon: KeyRound },
+  { id: 'creator', label: 'Creator', icon: SquarePen, ownerOnly: true },
+  { id: 'publish', label: 'Publish', icon: UploadCloud, ownerOnly: true },
+  { id: 'licence', label: 'Licence', icon: KeyRound, ownerOnly: true },
 ];
 
 export default function App() {
   const [activeCategory, setActiveCategory] = useState<CategoryId>('dashboard');
-  const { user, signOut } = useAuth();
+  const { user, isOwner, authReady, isSigningIn, authError, signInWithGoogle, signOut } = useAuth();
+
+  const visibleCategories = isOwner
+    ? CATEGORIES
+    : CATEGORIES.filter((category) => !category.ownerOnly);
+  const currentCategory: CategoryId = isOwner ? activeCategory : 'dashboard';
+
+  useEffect(() => {
+    if (!isOwner && activeCategory !== 'dashboard') {
+      setActiveCategory('dashboard');
+    }
+  }, [isOwner, activeCategory]);
 
   return (
     <div className="min-h-screen w-full bg-[#0E1014] text-zinc-100 flex flex-col md:flex-row">
       {/* Mobile category bar */}
-      <header className="md:hidden flex items-center gap-2 px-4 py-3 bg-[#12151B] border-b border-white/[0.06] overflow-x-auto">
+      <header className="md:hidden flex items-center justify-between gap-2 px-4 py-3 bg-[#12151B] border-b border-white/[0.06] overflow-x-auto">
         <nav aria-label="Kategorie" className="flex items-center gap-1.5">
-          {CATEGORIES.map((category) => {
+          {visibleCategories.map((category) => {
             const Icon = category.icon;
-            const isActive = activeCategory === category.id;
+            const isActive = currentCategory === category.id;
 
             return (
               <button
@@ -63,6 +77,30 @@ export default function App() {
             );
           })}
         </nav>
+
+        {authReady &&
+          (user ? (
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              title="Wyloguj się"
+              aria-label="Wyloguj się"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void signInWithGoogle()}
+              disabled={isSigningIn}
+              title="Zaloguj przez Google"
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <LogIn className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+              <span>{isSigningIn ? 'Logowanie...' : 'Zaloguj'}</span>
+            </button>
+          ))}
       </header>
 
       {/* Desktop sidebar */}
@@ -72,9 +110,9 @@ export default function App() {
         </div>
 
         <nav aria-label="Kategorie" className="flex flex-col gap-1 flex-1">
-          {CATEGORIES.map((category) => {
+          {visibleCategories.map((category) => {
             const Icon = category.icon;
-            const isActive = activeCategory === category.id;
+            const isActive = currentCategory === category.id;
 
             return (
               <button
@@ -95,36 +133,67 @@ export default function App() {
           })}
         </nav>
 
-        {user && (
-          <div className="pt-4 mt-4 border-t border-white/[0.06] flex items-center justify-between gap-2 px-2">
-            <span className="text-xs text-zinc-400 truncate" title={user.email ?? undefined}>
-              {user.email ?? user.displayName ?? 'Konto'}
-            </span>
-            <button
-              type="button"
-              onClick={() => void signOut()}
-              title="Wyloguj się"
-              aria-label="Wyloguj się"
-              className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
-            >
-              <LogOut className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-            </button>
+        {authReady && (
+          <div className="pt-4 mt-4 border-t border-white/[0.06]">
+            {user ? (
+              <div className="flex items-center justify-between gap-2 px-2">
+                <div className="min-w-0">
+                  <span
+                    className="block text-xs text-zinc-300 truncate"
+                    title={user.email ?? undefined}
+                  >
+                    {user.email ?? user.displayName ?? 'Konto'}
+                  </span>
+                  <span className="block text-[11px] text-zinc-500">
+                    {isOwner ? 'Owner' : 'Użytkownik'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  title="Wyloguj się"
+                  aria-label="Wyloguj się"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
+                >
+                  <LogOut className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void signInWithGoogle()}
+                disabled={isSigningIn}
+                className="w-full flex items-center justify-center gap-2 min-h-[38px] px-3 py-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-medium text-zinc-100 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <LogIn className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                <span>{isSigningIn ? 'Logowanie...' : 'Zaloguj przez Google'}</span>
+              </button>
+            )}
           </div>
         )}
       </aside>
 
       {/* Active category view */}
       <main
-        aria-label={CATEGORIES.find((c) => c.id === activeCategory)?.label}
-        data-category={activeCategory}
+        aria-label={CATEGORIES.find((c) => c.id === currentCategory)?.label}
+        data-category={currentCategory}
         className="flex-1 min-w-0 min-h-0 bg-[#0E1014]"
       >
-        {activeCategory === 'dashboard' && <section aria-label="Dashboard" className="h-full w-full" />}
-        {activeCategory === 'creator' && <CreatorLibrary />}
-        {activeCategory === 'publish' && (
+        {currentCategory === 'dashboard' && (
+          <section aria-label="Dashboard" className="h-full w-full p-6 md:p-8">
+            {!user && authError && (
+              <CloudSignInCard
+                title="Logowanie właściciela"
+                description="Zaloguj się kontem właściciela, aby odblokować zakładki Creator, Publish i Licence."
+              />
+            )}
+          </section>
+        )}
+        {isOwner && currentCategory === 'creator' && <CreatorLibrary />}
+        {isOwner && currentCategory === 'publish' && (
           <PublishView onOpenCreator={() => setActiveCategory('creator')} />
         )}
-        {activeCategory === 'licence' && <LicenceView />}
+        {isOwner && currentCategory === 'licence' && <LicenceView />}
       </main>
     </div>
   );

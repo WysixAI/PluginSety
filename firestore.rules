@@ -42,6 +42,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isOwner() {
+      return isVerified() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'pdalota56@gmail.com';
+    }
+
     function isValidUserConfig(data) {
       return data.keys().hasAll(['ownerId', 'feedId', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['ownerId', 'feedId', 'createdAt', 'updatedAt']) &&
@@ -192,7 +198,7 @@ service cloud.firestore {
     }
 
     function ownsFeed(feedId) {
-      return isVerified() &&
+      return isOwner() &&
         isValidFeedId(feedId) &&
         exists(/databases/$(database)/documents/apiFeeds/$(feedId)) &&
         get(/databases/$(database)/documents/apiFeeds/$(feedId)).data.ownerId == request.auth.uid;
@@ -200,15 +206,15 @@ service cloud.firestore {
 
     // Private per-user mapping to their unguessable API feed capability ID
     match /userConfigs/{userId} {
-      allow get: if isVerified() && isValidId(userId) && userId == request.auth.uid;
+      allow get: if isOwner() && isValidId(userId) && userId == request.auth.uid;
       allow list: if false;
-      allow create: if isVerified() &&
+      allow create: if isOwner() &&
         isValidId(userId) &&
         userId == request.auth.uid &&
         isValidUserConfig(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerified() &&
+      allow update: if isOwner() &&
         isValidId(userId) &&
         userId == request.auth.uid &&
         isValidUserConfig(incoming()) &&
@@ -218,19 +224,19 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']);
-      allow delete: if isVerified() && isValidId(userId) && userId == request.auth.uid;
+      allow delete: if isOwner() && isValidId(userId) && userId == request.auth.uid;
     }
 
     // API Feed parent container (owner-only read/write; unguessable 20-64 char capability ID)
     match /apiFeeds/{feedId} {
-      allow get: if isVerified() && isValidFeedId(feedId) && existing().ownerId == request.auth.uid;
-      allow list: if isVerified() && existing().ownerId == request.auth.uid;
-      allow create: if isVerified() &&
+      allow get: if isOwner() && isValidFeedId(feedId) && existing().ownerId == request.auth.uid;
+      allow list: if isOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isOwner() &&
         isValidFeedId(feedId) &&
         isValidApiFeed(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerified() &&
+      allow update: if isOwner() &&
         isValidFeedId(feedId) &&
         isValidApiFeed(incoming()) &&
         existing().ownerId == request.auth.uid &&
@@ -238,7 +244,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']);
-      allow delete: if isVerified() &&
+      allow delete: if isOwner() &&
         isValidFeedId(feedId) &&
         existing().ownerId == request.auth.uid;
 
@@ -249,14 +255,14 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/apiFeeds/$(feedId));
         allow list: if isValidFeedId(feedId) &&
           exists(/databases/$(database)/documents/apiFeeds/$(feedId));
-        allow create: if isVerified() &&
+        allow create: if isOwner() &&
           isValidFeedId(feedId) &&
           isValidId(setId) &&
           isValidPublishedSet(incoming(), setId) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           ownsFeed(feedId);
-        allow update: if isVerified() &&
+        allow update: if isOwner() &&
           isValidFeedId(feedId) &&
           isValidId(setId) &&
           isValidPublishedSet(incoming(), setId) &&
@@ -276,7 +282,7 @@ service cloud.firestore {
             'updatedAt',
           ]) &&
           ownsFeed(feedId);
-        allow delete: if isVerified() &&
+        allow delete: if isOwner() &&
           isValidFeedId(feedId) &&
           isValidId(setId) &&
           existing().ownerId == request.auth.uid &&
@@ -290,13 +296,13 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/apiFeeds/$(feedId));
         allow list: if isValidFeedId(feedId) &&
           exists(/databases/$(database)/documents/apiFeeds/$(feedId));
-        allow create: if isVerified() &&
+        allow create: if isOwner() &&
           isValidFeedId(feedId) &&
           isValidId(releaseId) &&
           isValidChangelogEntry(incoming()) &&
           incoming().createdAt == request.time &&
           ownsFeed(feedId);
-        allow update: if isVerified() &&
+        allow update: if isOwner() &&
           isValidFeedId(feedId) &&
           isValidId(releaseId) &&
           isValidChangelogEntry(incoming()) &&
@@ -311,7 +317,7 @@ service cloud.firestore {
             'publishedSetSlugs',
           ]) &&
           ownsFeed(feedId);
-        allow delete: if isVerified() &&
+        allow delete: if isOwner() &&
           isValidFeedId(feedId) &&
           isValidId(releaseId) &&
           existing().ownerId == request.auth.uid &&
@@ -322,17 +328,17 @@ service cloud.firestore {
     // Licenses collection: exact unguessable 5-5-5-5 key is the document ID
     match /licenses/{licenseKey} {
       allow get: if isValidLicenseKey(licenseKey) && (
-        (isVerified() && existing().ownerId == request.auth.uid) ||
+        (isOwner() && existing().ownerId == request.auth.uid) ||
         existing().expiresAt > request.time
       );
-      allow list: if isVerified() && existing().ownerId == request.auth.uid;
-      allow create: if isVerified() &&
+      allow list: if isOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isOwner() &&
         isValidLicenseKey(licenseKey) &&
         isValidLicense(incoming(), licenseKey) &&
         incoming().createdAt == request.time &&
         incoming().expiresAt > request.time &&
         ownsFeed(incoming().feedId);
-      allow update: if isVerified() &&
+      allow update: if isOwner() &&
         isValidLicenseKey(licenseKey) &&
         isValidLicense(incoming(), licenseKey) &&
         existing().ownerId == request.auth.uid &&
@@ -347,7 +353,7 @@ service cloud.firestore {
           'expiresAt',
         ]) &&
         ownsFeed(existing().feedId);
-      allow delete: if isVerified() &&
+      allow delete: if isOwner() &&
         isValidLicenseKey(licenseKey) &&
         existing().ownerId == request.auth.uid;
     }

@@ -377,11 +377,13 @@ export function LicenceView() {
       });
       const contentType = response.headers.get('content-type') ?? '';
       if (response.status === 404 || !contentType.includes('application/json')) {
+        const text = (await response.text().catch(() => '')).trim().slice(0, 180);
         setTestToken(null);
         setTestStatus({
           ok: false,
-          message:
-            'Brak działającego API na tym hostingu (statyczny Vercel nie uruchamia server.ts).',
+          message: text
+            ? `Błąd API (HTTP ${response.status}): ${text}`
+            : `Błąd API (HTTP ${response.status}): serwer zwrócił nieprawidłową odpowiedź.`,
         });
         return;
       }

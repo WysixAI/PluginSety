@@ -9,7 +9,7 @@ import {
   buildVerifySuccessResponse,
   fetchActiveLicenseFromFirestore,
   sendJson,
-} from '../../../lib/pluginApi';
+} from '../../../lib/pluginApi.mjs';
 
 function extractParam(req: IncomingMessage, name: string): string {
   const maybeReq = req as IncomingMessage & { query?: Record<string, string | string[]> };
@@ -29,16 +29,24 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  const key = extractParam(req, 'key');
-  const result = await fetchActiveLicenseFromFirestore(key);
-  if (!result.ok) {
-    sendJson(res, result.status, {
+  try {
+    const key = extractParam(req, 'key');
+    const result = await fetchActiveLicenseFromFirestore(key);
+    if (!result.ok) {
+      sendJson(res, result.status, {
+        valid: false,
+        authorized: false,
+        error: result.error,
+      });
+      return;
+    }
+
+    sendJson(res, 200, buildVerifySuccessResponse(result.license));
+  } catch (err) {
+    sendJson(res, 500, {
       valid: false,
       authorized: false,
-      error: result.error,
+      error: err instanceof Error ? err.message : 'Internal server error',
     });
-    return;
   }
-
-  sendJson(res, 200, buildVerifySuccessResponse(result.license));
 }

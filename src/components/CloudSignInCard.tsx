@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { LogIn } from 'lucide-react';
+import { Check, Copy, ExternalLink, LogIn } from 'lucide-react';
+import { useState } from 'react';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { useAuth } from '../contexts/AuthContext';
 
 interface CloudSignInCardProps {
@@ -12,7 +14,18 @@ interface CloudSignInCardProps {
 }
 
 export function CloudSignInCard({ title, description }: CloudSignInCardProps) {
-  const { signInWithGoogle, isSigningIn, authError } = useAuth();
+  const { signInWithGoogle, isSigningIn, authError, authErrorCode } = useAuth();
+  const [copied, setCopied] = useState(false);
+
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+  const firebaseAuthSettingsUrl = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
+
+  const handleCopyHost = async () => {
+    if (!currentHost || !navigator.clipboard) return;
+    await navigator.clipboard.writeText(currentHost);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
 
   return (
     <div className="rounded-xl bg-[#13161D] border border-white/[0.08] px-6 py-10 max-w-lg space-y-5">
@@ -22,8 +35,33 @@ export function CloudSignInCard({ title, description }: CloudSignInCardProps) {
       </div>
 
       {authError && (
-        <div className="rounded-lg bg-red-500/10 border border-red-500/25 px-3.5 py-2.5 text-xs text-red-300">
-          {authError}
+        <div className="rounded-lg bg-red-500/10 border border-red-500/25 px-3.5 py-3 space-y-2.5 text-xs text-red-300">
+          <p>{authError}</p>
+          {authErrorCode === 'auth/unauthorized-domain' && currentHost && (
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => void handleCopyHost()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-[11px] font-mono text-red-100 transition-colors cursor-pointer"
+              >
+                {copied ? (
+                  <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                )}
+                <span>{copied ? 'Skopiowano' : currentHost}</span>
+              </button>
+              <a
+                href={firebaseAuthSettingsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-zinc-200 transition-colors"
+              >
+                <span>Firebase Auth ({firebaseConfig.projectId})</span>
+                <ExternalLink className="w-3 h-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+              </a>
+            </div>
+          )}
         </div>
       )}
 
