@@ -1,0 +1,254 @@
+{
+  "entities": {
+    "UserConfig": {
+      "title": "UserConfig",
+      "description": "Maps an authenticated owner UID to their private API feed capability ID.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "feedId": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "feedId", "createdAt", "updatedAt"]
+    },
+    "ApiFeed": {
+      "title": "ApiFeed",
+      "description": "Owner-controlled feed container holding published sets and changelog entries for licensed Minecraft plugins.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "createdAt", "updatedAt"]
+    },
+    "License": {
+      "title": "License",
+      "description": "Plugin license key record using the 5-5-5-5 mixed-case alphanumeric key as the document ID.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 23,
+          "maxLength": 23,
+          "pattern": "^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$"
+        },
+        "feedId": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "durationPreset": {
+          "type": "string",
+          "enum": ["1D", "1Week", "1Month", "1Year", "Custom"]
+        },
+        "durationLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "key",
+        "feedId",
+        "note",
+        "durationPreset",
+        "durationLabel",
+        "createdAt",
+        "expiresAt"
+      ]
+    },
+    "PublishedSet": {
+      "title": "PublishedSet",
+      "description": "Published Minecraft GUI set exposed to licensed plugins via the API feed.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "serverId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "serverName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "serverSymbolId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "setId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "setName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "slots": {
+          "type": "object",
+          "description": "Bounded map of up to 27 Minecraft inventory slot definitions."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "slug",
+        "serverId",
+        "serverName",
+        "serverSymbolId",
+        "setId",
+        "setName",
+        "version",
+        "slots",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChangelogEntry": {
+      "title": "ChangelogEntry",
+      "description": "Release note entry exposed to licensed plugins via the API feed.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "serverName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "changes": {
+          "type": "array",
+          "description": "Up to 50 changelog bullet strings."
+        },
+        "publishedSetSlugs": {
+          "type": "array",
+          "description": "Up to 30 linked published set slugs."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "version",
+        "title",
+        "serverName",
+        "changes",
+        "publishedSetSlugs",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/userConfigs/{userId}": {
+      "schema": { "$ref": "#/entities/UserConfig" },
+      "description": "Private mapping from owner UID to their feed capability ID."
+    },
+    "/apiFeeds/{feedId}": {
+      "schema": { "$ref": "#/entities/ApiFeed" },
+      "description": "Parent feed document owned by a single user; capability ID is unguessable."
+    },
+    "/apiFeeds/{feedId}/sets/{setId}": {
+      "schema": { "$ref": "#/entities/PublishedSet" },
+      "description": "Published Minecraft GUI sets belonging to the parent API feed."
+    },
+    "/apiFeeds/{feedId}/changelog/{releaseId}": {
+      "schema": { "$ref": "#/entities/ChangelogEntry" },
+      "description": "Release notes belonging to the parent API feed."
+    },
+    "/licenses/{licenseKey}": {
+      "schema": { "$ref": "#/entities/License" },
+      "description": "License keys keyed by exact 5-5-5-5 alphanumeric key string."
+    }
+  }
+}

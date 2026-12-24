@@ -17,32 +17,24 @@ import {
   X,
 } from 'lucide-react';
 import { countPopulatedSlots, loadCreatorServers } from '../data/creatorStorage';
+import {
+  createCloudChangelogEntry,
+  deleteCloudChangelogEntry,
+  ensureUserFeedId,
+  listChangelogEntries,
+  listPublishedSets,
+  publishCloudSet,
+  unpublishCloudSet,
+  type CloudChangelogEntryRecord,
+  type CloudPublishedSetRecord,
+} from '../data/firestoreApi';
 import { getServerSymbolIcon, isServerSymbolId } from '../data/serverSymbols';
-import type { MinecraftServer, ServerSetItem, SlotItemData } from '../types/creator';
+import { useAuth } from '../contexts/AuthContext';
+import type { MinecraftServer, ServerSetItem } from '../types/creator';
+import { CloudSignInCard } from './CloudSignInCard';
 
-interface PublishedSetRecord {
-  id: string;
-  slug: string;
-  serverId: string;
-  serverName: string;
-  serverSymbolId: string;
-  setId: string;
-  setName: string;
-  version: string;
-  publishedAt: string;
-  updatedAt: string;
-  slots: Record<string, SlotItemData>;
-}
-
-interface ChangelogEntryRecord {
-  id: string;
-  version: string;
-  title: string;
-  serverName: string;
-  changes: string[];
-  publishedSetSlugs: string[];
-  createdAt: string;
-}
+type PublishedSetRecord = CloudPublishedSetRecord;
+type ChangelogEntryRecord = CloudChangelogEntryRecord;
 
 interface PublishViewProps {
   onOpenCreator: () => void;
@@ -75,6 +67,9 @@ function formatDateTime(iso: string): string {
 }
 
 export function PublishView({ onOpenCreator }: PublishViewProps) {
+  const { user, authReady } = useAuth();
+  const uid = user?.uid ?? null;
+  const [feedId, setFeedId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<PublishTab>('api');
   const [creatorServers, setCreatorServers] = useState<MinecraftServer[]>(loadCreatorServers);
   const [publishedSets, setPublishedSets] = useState<PublishedSetRecord[]>([]);
@@ -112,37 +107,40 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
   const apiOrigin = typeof window !== 'undefined' ? window.location.origin : '';
 
   const fetchPublishState = useCallback(async () => {
+    if (!uid) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      const response = await fetch('/api/publish/state');
-      const contentType = response.headers.get('content-type') ?? '';
-      if (response.status === 404 || !contentType.includes('application/json')) {
-        setErrorMessage(
-          'Backend API (/api/publish/state) nie działa na tym hostingu (np. statyczny Vercel nie uruchamia server.ts). Uruchom aplikację na serwerze Node.js albo przełącz zapis na bazę w chmurze.',
-        );
-        return;
-      }
-      if (!response.ok) {
-        throw new Error(`Błąd serwera (${response.status})`);
-      }
-      const data = (await response.json()) as {
-        publishedSets?: PublishedSetRecord[];
-        changelog?: ChangelogEntryRecord[];
-      };
-      setPublishedSets(Array.isArray(data.publishedSets) ? data.publishedSets : []);
-      setChangelog(Array.isArray(data.changelog) ? data.changelog : []);
+      const nextFeedId = await ensureUserFeedId(uid);
+      setFeedId(nextFeedId);
+      const [setsList, changelogList] = await Promise.all([
+        listPublishedSets(nextFeedId),
+        listChangelogEntries(nextFeedId),
+      ]);
+      setPublishedSets(setsList);
+      setChangelog(changelogList);
     } catch {
-      setErrorMessage('Nie udało się połączyć z API publikacji.');
+      setErrorMessage('Nie udało się pobrać danych publikacji z bazy w chmurze.');
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [uid]);
 
   useEffect(() => {
     setCreatorServers(loadCreatorServers());
+    if (!authReady) return;
+    if (!uid) {
+      setFeedId(null);
+      setPublishedSets([]);
+      setChangelog([]);
+      setIsLoading(false);
+      return;
+    }
     void fetchPublishState();
-  }, [fetchPublishState]);
+  }, [authReady, uid, fetchPublishState]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -188,30 +186,27 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
 
   const handleConfirmPublish = async (event: FormEvent) => {
     event.preventDefault();
-    if (!publishTarget || isPublishing) return;
+    if (!publishTarget || isPublishing || !uid) return;
 
     setIsPublishing(true);
     setErrorMessage(null);
     try {
-      const response = await fetch('/api/publish/sets', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          serverId: publishTarget.server.id,
-          serverName: publishTarget.server.name,
-          serverSymbolId: publishTarget.server.symbolId,
-          setId: publishTarget.setItem.id,
-          setName: publishTarget.setItem.name,
-          version: publishVersion.trim() || 'v1.0.0',
-          slots: publishTarget.setItem.slots,
-        }),
+      const activeFeedId = feedId ?? (await ensureUserFeedId(uid));
+      setFeedId(activeFeedId);
+      const saved = await publishCloudSet({
+        uid,
+        feedId: activeFeedId,
+        existing: publishTarget.existing,
+        serverId: publishTarget.server.id,
+        serverName: publishTarget.server.name,
+        serverSymbolId: publishTarget.server.symbolId,
+        setId: publishTarget.setItem.id,
+        setName: publishTarget.setItem.name,
+        version: publishVersion.trim() || 'v1.0.0',
+        slots: publishTarget.setItem.slots,
+        existingSlugs: publishedSets.map((item) => item.slug),
       });
 
-      if (!response.ok) {
-        throw new Error('Nie udało się opublikować setu.');
-      }
-
-      const saved = (await response.json()) as PublishedSetRecord;
       setPublishedSets((prev) => {
         const exists = prev.some((item) => item.id === saved.id);
         if (exists) {
@@ -221,21 +216,17 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
       });
       setPublishTarget(null);
     } catch {
-      setErrorMessage('Nie udało się opublikować setu do API.');
+      setErrorMessage('Nie udało się opublikować setu do chmury.');
     } finally {
       setIsPublishing(false);
     }
   };
 
   const handleUnpublish = async (record: PublishedSetRecord) => {
+    if (!feedId) return;
     setErrorMessage(null);
     try {
-      const response = await fetch(`/api/publish/sets/${encodeURIComponent(record.id)}`, {
-        method: 'DELETE',
-      });
-      if (!response.ok && response.status !== 404) {
-        throw new Error('Nie udało się cofnąć publikacji.');
-      }
+      await unpublishCloudSet(feedId, record.slug);
       setPublishedSets((prev) => prev.filter((item) => item.id !== record.id));
     } catch {
       setErrorMessage('Nie udało się cofnąć publikacji setu.');
@@ -253,28 +244,23 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
 
   const handleSaveChangelog = async (event: FormEvent) => {
     event.preventDefault();
-    if (!releaseVersion.trim() || !releaseTitle.trim() || isSavingRelease) return;
+    if (!releaseVersion.trim() || !releaseTitle.trim() || isSavingRelease || !uid) return;
 
     setIsSavingRelease(true);
     setErrorMessage(null);
     try {
-      const response = await fetch('/api/publish/changelog', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          version: releaseVersion.trim(),
-          title: releaseTitle.trim(),
-          serverName: releaseServerName.trim(),
-          changes: releaseChanges.map((c) => c.trim()).filter(Boolean),
-          publishedSetSlugs: releaseSetSlugs,
-        }),
+      const activeFeedId = feedId ?? (await ensureUserFeedId(uid));
+      setFeedId(activeFeedId);
+      const created = await createCloudChangelogEntry({
+        uid,
+        feedId: activeFeedId,
+        version: releaseVersion.trim(),
+        title: releaseTitle.trim(),
+        serverName: releaseServerName.trim(),
+        changes: releaseChanges.map((c) => c.trim()).filter(Boolean),
+        publishedSetSlugs: releaseSetSlugs,
       });
 
-      if (!response.ok) {
-        throw new Error('Nie udało się zapisać aktualizacji.');
-      }
-
-      const created = (await response.json()) as ChangelogEntryRecord;
       setChangelog((prev) => [created, ...prev]);
       setIsChangelogModalOpen(false);
     } catch {
@@ -285,14 +271,10 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
   };
 
   const handleDeleteChangelog = async (id: string) => {
+    if (!feedId) return;
     setErrorMessage(null);
     try {
-      const response = await fetch(`/api/publish/changelog/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-      });
-      if (!response.ok && response.status !== 404) {
-        throw new Error('Nie udało się usunąć wpisu.');
-      }
+      await deleteCloudChangelogEntry(feedId, id);
       setChangelog((prev) => prev.filter((item) => item.id !== id));
     } catch {
       setErrorMessage('Nie udało się usunąć wpisu z changeloga.');
@@ -324,6 +306,30 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
       prev.includes(slug) ? prev.filter((item) => item !== slug) : [...prev, slug],
     );
   };
+
+  if (!authReady) {
+    return (
+      <section aria-label="Publish" className="h-full w-full px-4 py-5 sm:px-6 sm:py-7 lg:px-10 lg:py-8">
+        <div className="rounded-xl bg-[#13161D] border border-white/[0.08] p-8 text-xs text-zinc-500">
+          Ładowanie...
+        </div>
+      </section>
+    );
+  }
+
+  if (!user) {
+    return (
+      <section aria-label="Publish" className="h-full w-full px-4 py-5 sm:px-6 sm:py-7 lg:px-10 lg:py-8">
+        <div className="space-y-6">
+          <h1 className="text-xl font-bold tracking-[-0.01em] text-zinc-100">Publish</h1>
+          <CloudSignInCard
+            title="Zaloguj się, aby publikować sety i aktualizacje"
+            description="Opublikowane sety i changelog zapisywane są w chmurze (Firebase Firestore), dzięki czemu działają również na Vercelu i są udostępniane licencjonowanym pluginom."
+          />
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section

@@ -1,0 +1,355 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFeedId(id) {
+      return id is string &&
+        id.size() >= 20 &&
+        id.size() <= 64 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidLicenseKey(key) {
+      return key is string &&
+        key.size() == 23 &&
+        key.matches('^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidUserConfig(data) {
+      return data.keys().hasAll(['ownerId', 'feedId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'feedId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isValidFeedId(data.feedId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidApiFeed(data) {
+      return data.keys().hasAll(['ownerId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLicense(data, licenseKey) {
+      return data.keys().hasAll([
+          'ownerId',
+          'key',
+          'feedId',
+          'note',
+          'durationPreset',
+          'durationLabel',
+          'createdAt',
+          'expiresAt',
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'key',
+          'feedId',
+          'note',
+          'durationPreset',
+          'durationLabel',
+          'createdAt',
+          'expiresAt',
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isValidLicenseKey(data.key) &&
+        data.key == licenseKey &&
+        isValidFeedId(data.feedId) &&
+        data.note is string &&
+        data.note.size() <= 80 &&
+        data.durationPreset is string &&
+        data.durationPreset in ['1D', '1Week', '1Month', '1Year', 'Custom'] &&
+        data.durationLabel is string &&
+        data.durationLabel.size() >= 1 &&
+        data.durationLabel.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.expiresAt is timestamp;
+    }
+
+    function isValidPublishedSet(data, setId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'slug',
+          'serverId',
+          'serverName',
+          'serverSymbolId',
+          'setId',
+          'setName',
+          'version',
+          'slots',
+          'createdAt',
+          'updatedAt',
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'slug',
+          'serverId',
+          'serverName',
+          'serverSymbolId',
+          'setId',
+          'setName',
+          'version',
+          'slots',
+          'createdAt',
+          'updatedAt',
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.slug) &&
+        data.slug == setId &&
+        data.serverId is string &&
+        data.serverId.size() >= 1 &&
+        data.serverId.size() <= 128 &&
+        data.serverName is string &&
+        data.serverName.size() >= 1 &&
+        data.serverName.size() <= 120 &&
+        data.serverSymbolId is string &&
+        data.serverSymbolId.size() >= 1 &&
+        data.serverSymbolId.size() <= 64 &&
+        data.setId is string &&
+        data.setId.size() >= 1 &&
+        data.setId.size() <= 128 &&
+        data.setName is string &&
+        data.setName.size() >= 1 &&
+        data.setName.size() <= 120 &&
+        data.version is string &&
+        data.version.size() >= 1 &&
+        data.version.size() <= 40 &&
+        data.slots is map &&
+        data.slots.size() <= 27 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChangelogEntry(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'version',
+          'title',
+          'serverName',
+          'changes',
+          'publishedSetSlugs',
+          'createdAt',
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'version',
+          'title',
+          'serverName',
+          'changes',
+          'publishedSetSlugs',
+          'createdAt',
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.version is string &&
+        data.version.size() >= 1 &&
+        data.version.size() <= 40 &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 120 &&
+        data.serverName is string &&
+        data.serverName.size() <= 120 &&
+        data.changes is list &&
+        data.changes.size() <= 50 &&
+        (data.changes.size() == 0 || (data.changes[0] is string && data.changes[0].size() <= 300)) &&
+        data.publishedSetSlugs is list &&
+        data.publishedSetSlugs.size() <= 30 &&
+        (data.publishedSetSlugs.size() == 0 || (data.publishedSetSlugs[0] is string && data.publishedSetSlugs[0].size() <= 128)) &&
+        data.createdAt is timestamp;
+    }
+
+    function ownsFeed(feedId) {
+      return isVerified() &&
+        isValidFeedId(feedId) &&
+        exists(/databases/$(database)/documents/apiFeeds/$(feedId)) &&
+        get(/databases/$(database)/documents/apiFeeds/$(feedId)).data.ownerId == request.auth.uid;
+    }
+
+    // Private per-user mapping to their unguessable API feed capability ID
+    match /userConfigs/{userId} {
+      allow get: if isVerified() && isValidId(userId) && userId == request.auth.uid;
+      allow list: if false;
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        userId == request.auth.uid &&
+        isValidUserConfig(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        userId == request.auth.uid &&
+        isValidUserConfig(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().feedId == existing().feedId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']);
+      allow delete: if isVerified() && isValidId(userId) && userId == request.auth.uid;
+    }
+
+    // API Feed parent container (owner-only read/write; unguessable 20-64 char capability ID)
+    match /apiFeeds/{feedId} {
+      allow get: if isVerified() && isValidFeedId(feedId) && existing().ownerId == request.auth.uid;
+      allow list: if isVerified() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified() &&
+        isValidFeedId(feedId) &&
+        isValidApiFeed(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidFeedId(feedId) &&
+        isValidApiFeed(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']);
+      allow delete: if isVerified() &&
+        isValidFeedId(feedId) &&
+        existing().ownerId == request.auth.uid;
+
+      // Published sets subcollection (Master Gate checks parent apiFeed)
+      match /sets/{setId} {
+        allow get: if isValidFeedId(feedId) &&
+          isValidId(setId) &&
+          exists(/databases/$(database)/documents/apiFeeds/$(feedId));
+        allow list: if isValidFeedId(feedId) &&
+          exists(/databases/$(database)/documents/apiFeeds/$(feedId));
+        allow create: if isVerified() &&
+          isValidFeedId(feedId) &&
+          isValidId(setId) &&
+          isValidPublishedSet(incoming(), setId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          ownsFeed(feedId);
+        allow update: if isVerified() &&
+          isValidFeedId(feedId) &&
+          isValidId(setId) &&
+          isValidPublishedSet(incoming(), setId) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().slug == existing().slug &&
+          incoming().serverId == existing().serverId &&
+          incoming().setId == existing().setId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'serverName',
+            'serverSymbolId',
+            'setName',
+            'version',
+            'slots',
+            'updatedAt',
+          ]) &&
+          ownsFeed(feedId);
+        allow delete: if isVerified() &&
+          isValidFeedId(feedId) &&
+          isValidId(setId) &&
+          existing().ownerId == request.auth.uid &&
+          ownsFeed(feedId);
+      }
+
+      // Changelog subcollection (Master Gate checks parent apiFeed)
+      match /changelog/{releaseId} {
+        allow get: if isValidFeedId(feedId) &&
+          isValidId(releaseId) &&
+          exists(/databases/$(database)/documents/apiFeeds/$(feedId));
+        allow list: if isValidFeedId(feedId) &&
+          exists(/databases/$(database)/documents/apiFeeds/$(feedId));
+        allow create: if isVerified() &&
+          isValidFeedId(feedId) &&
+          isValidId(releaseId) &&
+          isValidChangelogEntry(incoming()) &&
+          incoming().createdAt == request.time &&
+          ownsFeed(feedId);
+        allow update: if isVerified() &&
+          isValidFeedId(feedId) &&
+          isValidId(releaseId) &&
+          isValidChangelogEntry(incoming()) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'version',
+            'title',
+            'serverName',
+            'changes',
+            'publishedSetSlugs',
+          ]) &&
+          ownsFeed(feedId);
+        allow delete: if isVerified() &&
+          isValidFeedId(feedId) &&
+          isValidId(releaseId) &&
+          existing().ownerId == request.auth.uid &&
+          ownsFeed(feedId);
+      }
+    }
+
+    // Licenses collection: exact unguessable 5-5-5-5 key is the document ID
+    match /licenses/{licenseKey} {
+      allow get: if isValidLicenseKey(licenseKey) && (
+        (isVerified() && existing().ownerId == request.auth.uid) ||
+        existing().expiresAt > request.time
+      );
+      allow list: if isVerified() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified() &&
+        isValidLicenseKey(licenseKey) &&
+        isValidLicense(incoming(), licenseKey) &&
+        incoming().createdAt == request.time &&
+        incoming().expiresAt > request.time &&
+        ownsFeed(incoming().feedId);
+      allow update: if isVerified() &&
+        isValidLicenseKey(licenseKey) &&
+        isValidLicense(incoming(), licenseKey) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().key == existing().key &&
+        incoming().feedId == existing().feedId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'note',
+          'durationPreset',
+          'durationLabel',
+          'expiresAt',
+        ]) &&
+        ownsFeed(existing().feedId);
+      allow delete: if isVerified() &&
+        isValidLicenseKey(licenseKey) &&
+        existing().ownerId == request.auth.uid;
+    }
+  }
+}

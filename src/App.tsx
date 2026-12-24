@@ -7,6 +7,7 @@ import { useState } from 'react';
 import {
   KeyRound,
   LayoutDashboard,
+  LogOut,
   SquarePen,
   UploadCloud,
   type LucideIcon,
@@ -14,6 +15,7 @@ import {
 import { CreatorLibrary } from './components/CreatorLibrary';
 import { LicenceView } from './components/LicenceView';
 import { PublishView } from './components/PublishView';
+import { useAuth } from './contexts/AuthContext';
 
 type CategoryId = 'dashboard' | 'creator' | 'publish' | 'licence';
 
@@ -32,6 +34,7 @@ const CATEGORIES: Category[] = [
 
 export default function App() {
   const [activeCategory, setActiveCategory] = useState<CategoryId>('dashboard');
+  const { user, signOut } = useAuth();
 
   return (
     <div className="min-h-screen w-full bg-[#0E1014] text-zinc-100 flex flex-col md:flex-row">
@@ -68,7 +71,7 @@ export default function App() {
           Kategorie
         </div>
 
-        <nav aria-label="Kategorie" className="flex flex-col gap-1">
+        <nav aria-label="Kategorie" className="flex flex-col gap-1 flex-1">
           {CATEGORIES.map((category) => {
             const Icon = category.icon;
             const isActive = activeCategory === category.id;
@@ -91,6 +94,23 @@ export default function App() {
             );
           })}
         </nav>
+
+        {user && (
+          <div className="pt-4 mt-4 border-t border-white/[0.06] flex items-center justify-between gap-2 px-2">
+            <span className="text-xs text-zinc-400 truncate" title={user.email ?? undefined}>
+              {user.email ?? user.displayName ?? 'Konto'}
+            </span>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              title="Wyloguj się"
+              aria-label="Wyloguj się"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </div>
+        )}
       </aside>
 
       {/* Active category view */}

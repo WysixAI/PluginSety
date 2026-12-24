@@ -18,23 +18,23 @@ import {
   X,
 } from 'lucide-react';
 import { loadCreatorServers } from '../data/creatorStorage';
+import {
+  LICENSE_KEY_REGEX,
+  createCloudLicense,
+  deleteCloudLicense,
+  ensureUserFeedId,
+  listUserLicenses,
+  type CloudLicenseRecord,
+  type LicenseDurationPreset,
+} from '../data/firestoreApi';
+import { useAuth } from '../contexts/AuthContext';
+import { CloudSignInCard } from './CloudSignInCard';
 
-type LicenseDurationPreset = '1D' | '1Week' | '1Month' | '1Year' | 'Custom';
 type CustomUnit = 'hours' | 'days' | 'weeks' | 'months' | 'years';
 type CustomMode = 'duration' | 'date';
 type StatusFilter = 'all' | 'active' | 'expired';
 
-interface LicenseRecord {
-  id: string;
-  key: string;
-  note: string;
-  durationPreset: LicenseDurationPreset;
-  durationLabel: string;
-  createdAt: string;
-  expiresAt: string;
-}
-
-const LICENSE_KEY_REGEX = /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/;
+type LicenseRecord = CloudLicenseRecord;
 const LICENSE_CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
 const DURATION_PRESETS: Array<{ id: LicenseDurationPreset; label: string; hint: string }> = [
@@ -197,6 +197,9 @@ function formatRemaining(expiresAtIso: string, nowMs: number): string {
 }
 
 export function LicenceView() {
+  const { user, authReady } = useAuth();
+  const uid = user?.uid ?? null;
+  const [feedId, setFeedId] = useState<string | null>(null);
   const [licenses, setLicenses] = useState<LicenseRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -231,32 +234,36 @@ export function LicenceView() {
   const apiOrigin = typeof window !== 'undefined' ? window.location.origin : '';
 
   const fetchLicenses = useCallback(async () => {
+    if (!uid) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      const response = await fetch('/api/licenses');
-      const contentType = response.headers.get('content-type') ?? '';
-      if (response.status === 404 || !contentType.includes('application/json')) {
-        setErrorMessage(
-          'Backend API (/api/licenses) nie działa na tym hostingu (np. statyczny Vercel nie uruchamia server.ts). Uruchom aplikację na serwerze Node.js albo przełącz zapis na bazę w chmurze.',
-        );
-        return;
-      }
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      const data = (await response.json()) as { licenses?: LicenseRecord[] };
-      setLicenses(Array.isArray(data.licenses) ? data.licenses : []);
+      const [nextFeedId, list] = await Promise.all([
+        ensureUserFeedId(uid),
+        listUserLicenses(uid),
+      ]);
+      setFeedId(nextFeedId);
+      setLicenses(list);
     } catch {
-      setErrorMessage('Nie udało się pobrać listy licencji.');
+      setErrorMessage('Nie udało się pobrać listy licencji z bazy w chmurze.');
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [uid]);
 
   useEffect(() => {
+    if (!authReady) return;
+    if (!uid) {
+      setLicenses([]);
+      setFeedId(null);
+      setIsLoading(false);
+      return;
+    }
     void fetchLicenses();
-  }, [fetchLicenses]);
+  }, [authReady, uid, fetchLicenses]);
 
   // Refresh clock every 30s so remaining time stays accurate
   useEffect(() => {
@@ -323,39 +330,35 @@ export function LicenceView() {
       return;
     }
 
+    if (!uid) {
+      setFormError('Zaloguj się przez Google, aby zapisać licencję.');
+      return;
+    }
+
+    if (licenses.some((entry) => entry.key === keyInput.trim())) {
+      setFormError('Taki klucz licencji już istnieje.');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      const response = await fetch('/api/licenses', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          key: keyInput,
-          note: noteInput.trim(),
-          durationPreset,
-          durationLabel: computedExpiration.durationLabel,
-          expiresAt: computedExpiration.expiresAt.toISOString(),
-        }),
+      const activeFeedId = feedId ?? (await ensureUserFeedId(uid));
+      setFeedId(activeFeedId);
+      const created = await createCloudLicense({
+        uid,
+        feedId: activeFeedId,
+        key: keyInput,
+        note: noteInput.trim(),
+        durationPreset,
+        durationLabel: computedExpiration.durationLabel,
+        expiresAt: computedExpiration.expiresAt,
       });
 
-      const contentType = response.headers.get('content-type') ?? '';
-      if (response.status === 404 || !contentType.includes('application/json')) {
-        setFormError(
-          'Brak działającego backendu /api/licenses na tym hostingu (statyczny Vercel nie uruchamia server.ts).',
-        );
-        return;
-      }
-
-      const payload = (await response.json()) as LicenseRecord & { error?: string };
-      if (!response.ok) {
-        setFormError(payload.error ?? 'Nie udało się utworzyć licencji.');
-        return;
-      }
-
-      setLicenses((prev) => [payload, ...prev]);
+      setLicenses((prev) => [created, ...prev]);
       setNowMs(Date.now());
       setIsAddModalOpen(false);
     } catch {
-      setFormError('Błąd połączenia z serwerem.');
+      setFormError('Nie udało się zapisać licencji w bazie. Sprawdź połączenie i spróbuj ponownie.');
     } finally {
       setIsSubmitting(false);
     }
@@ -441,12 +444,7 @@ export function LicenceView() {
   const handleDeleteLicense = async (id: string) => {
     setErrorMessage(null);
     try {
-      const response = await fetch(`/api/licenses/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-      });
-      if (!response.ok && response.status !== 404) {
-        throw new Error('Delete failed');
-      }
+      await deleteCloudLicense(id);
       setLicenses((prev) => prev.filter((item) => item.id !== id));
     } catch {
       setErrorMessage('Nie udało się usunąć licencji.');
@@ -471,6 +469,30 @@ export function LicenceView() {
       entry.durationLabel.toLowerCase().includes(q)
     );
   });
+
+  if (!authReady) {
+    return (
+      <section aria-label="Licence" className="h-full w-full px-4 py-5 sm:px-6 sm:py-7 lg:px-10 lg:py-8">
+        <div className="rounded-xl bg-[#13161D] border border-white/[0.08] p-8 text-xs text-zinc-500">
+          Ładowanie...
+        </div>
+      </section>
+    );
+  }
+
+  if (!user) {
+    return (
+      <section aria-label="Licence" className="h-full w-full px-4 py-5 sm:px-6 sm:py-7 lg:px-10 lg:py-8">
+        <div className="space-y-6">
+          <h1 className="text-xl font-bold tracking-[-0.01em] text-zinc-100">Licence</h1>
+          <CloudSignInCard
+            title="Zaloguj się, aby zarządzać licencjami"
+            description="Licencje zapisywane są w chmurze (Firebase Firestore), dzięki czemu działają również na Vercelu i synchronizują się z API dla pluginów Minecraft."
+          />
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section

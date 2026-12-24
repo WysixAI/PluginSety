@@ -1,0 +1,44 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  applySameOriginCors,
+  buildVerifySuccessResponse,
+  fetchActiveLicenseFromFirestore,
+  sendJson,
+} from '../../../lib/pluginApi';
+
+function extractParam(req: IncomingMessage, name: string): string {
+  const maybeReq = req as IncomingMessage & { query?: Record<string, string | string[]> };
+  const fromQuery = maybeReq.query?.[name];
+  if (typeof fromQuery === 'string') return fromQuery;
+  if (Array.isArray(fromQuery) && fromQuery[0]) return fromQuery[0];
+
+  const urlPath = (req.url ?? '').split('?')[0];
+  return decodeURIComponent(urlPath.split('/').pop() ?? '');
+}
+
+export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (applySameOriginCors(req, res)) return;
+
+  if (req.method !== 'GET') {
+    sendJson(res, 405, { authorized: false, error: 'Method not allowed' });
+    return;
+  }
+
+  const key = extractParam(req, 'key');
+  const result = await fetchActiveLicenseFromFirestore(key);
+  if (!result.ok) {
+    sendJson(res, result.status, {
+      valid: false,
+      authorized: false,
+      error: result.error,
+    });
+    return;
+  }
+
+  sendJson(res, 200, buildVerifySuccessResponse(result.license));
+}
