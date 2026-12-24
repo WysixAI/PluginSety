@@ -24,6 +24,40 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function getAuthErrorMessage(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+      ? error.code
+      : '';
+  const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+      return 'Logowanie zostało anulowane (okno zostało zamknięte).';
+    case 'auth/cancelled-popup-request':
+      return 'Poprzednie okno logowania zostało anulowane. Spróbuj ponownie.';
+    case 'auth/popup-blocked':
+      return 'Przeglądarka zablokowała okno logowania Google. Zezwól na wyskakujące okna (pop-up) dla tej strony i spróbuj ponownie.';
+    case 'auth/unauthorized-domain':
+      return `Domena „${hostname}" nie jest dodana do autoryzowanych domen w Firebase Authentication. Dodaj ją w Firebase Console → Authentication → Settings → Authorized domains (kod: ${code}).`;
+    case 'auth/operation-not-allowed':
+      return `Logowanie przez Google nie jest włączone w projekcie Firebase (kod: ${code}).`;
+    case 'auth/network-request-failed':
+      return `Błąd połączenia sieciowego podczas logowania Google (kod: ${code}). Sprawdź połączenie lub blokery reklam.`;
+    case 'auth/invalid-api-key':
+    case 'auth/app-not-authorized':
+      return `Błąd konfiguracji Firebase dla tej domeny (kod: ${code}).`;
+    default: {
+      const detail = error instanceof Error ? error.message : '';
+      return code
+        ? `Nie udało się zalogować przez Google (kod: ${code}).`
+        : detail
+          ? `Nie udało się zalogować przez Google: ${detail}`
+          : 'Nie udało się zalogować przez Google.';
+    }
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -43,13 +77,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthError(null);
     try {
       const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
       await signInWithPopup(auth, provider);
     } catch (error) {
-      const message =
-        error instanceof Error && error.message.includes('popup-closed-by-user')
-          ? 'Logowanie zostało anulowane.'
-          : 'Nie udało się zalogować przez Google.';
-      setAuthError(message);
+      console.error('Google Sign-In error:', error);
+      setAuthError(getAuthErrorMessage(error));
     } finally {
       setIsSigningIn(false);
     }
