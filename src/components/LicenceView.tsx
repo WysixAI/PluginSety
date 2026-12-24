@@ -235,6 +235,13 @@ export function LicenceView() {
     setErrorMessage(null);
     try {
       const response = await fetch('/api/licenses');
+      const contentType = response.headers.get('content-type') ?? '';
+      if (response.status === 404 || !contentType.includes('application/json')) {
+        setErrorMessage(
+          'Backend API (/api/licenses) nie działa na tym hostingu (np. statyczny Vercel nie uruchamia server.ts). Uruchom aplikację na serwerze Node.js albo przełącz zapis na bazę w chmurze.',
+        );
+        return;
+      }
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
@@ -330,6 +337,14 @@ export function LicenceView() {
         }),
       });
 
+      const contentType = response.headers.get('content-type') ?? '';
+      if (response.status === 404 || !contentType.includes('application/json')) {
+        setFormError(
+          'Brak działającego backendu /api/licenses na tym hostingu (statyczny Vercel nie uruchamia server.ts).',
+        );
+        return;
+      }
+
       const payload = (await response.json()) as LicenseRecord & { error?: string };
       if (!response.ok) {
         setFormError(payload.error ?? 'Nie udało się utworzyć licencji.');
@@ -357,6 +372,16 @@ export function LicenceView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ key: trimmed }),
       });
+      const contentType = response.headers.get('content-type') ?? '';
+      if (response.status === 404 || !contentType.includes('application/json')) {
+        setTestToken(null);
+        setTestStatus({
+          ok: false,
+          message:
+            'Brak działającego API na tym hostingu (statyczny Vercel nie uruchamia server.ts).',
+        });
+        return;
+      }
       const data = (await response.json()) as {
         authorized?: boolean;
         valid?: boolean;

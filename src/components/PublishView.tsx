@@ -116,6 +116,13 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
     setErrorMessage(null);
     try {
       const response = await fetch('/api/publish/state');
+      const contentType = response.headers.get('content-type') ?? '';
+      if (response.status === 404 || !contentType.includes('application/json')) {
+        setErrorMessage(
+          'Backend API (/api/publish/state) nie działa na tym hostingu (np. statyczny Vercel nie uruchamia server.ts). Uruchom aplikację na serwerze Node.js albo przełącz zapis na bazę w chmurze.',
+        );
+        return;
+      }
       if (!response.ok) {
         throw new Error(`Błąd serwera (${response.status})`);
       }
