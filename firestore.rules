@@ -26,6 +26,17 @@ service cloud.firestore {
         key.matches('^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$');
     }
 
+    function isValidServerId(serverId) {
+      return serverId is string &&
+        serverId.size() >= 3 &&
+        serverId.size() <= 128 &&
+        serverId.matches('^[a-zA-Z0-9._:\\-]+$');
+    }
+
+    function isUnboundLicense(data) {
+      return !('boundServerId' in data) || data.boundServerId == '';
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -87,6 +98,8 @@ service cloud.firestore {
           'durationLabel',
           'createdAt',
           'expiresAt',
+          'boundServerId',
+          'boundAt',
         ]) &&
         isValidId(data.ownerId) &&
         data.ownerId == request.auth.uid &&
@@ -101,7 +114,9 @@ service cloud.firestore {
         data.durationLabel.size() >= 1 &&
         data.durationLabel.size() <= 40 &&
         data.createdAt is timestamp &&
-        data.expiresAt is timestamp;
+        data.expiresAt is timestamp &&
+        (!('boundServerId' in data) || data.boundServerId == '' || isValidServerId(data.boundServerId)) &&
+        (!('boundAt' in data) || data.boundAt == null || data.boundAt is timestamp);
     }
 
     function isValidPublishedSet(data, setId) {
@@ -338,21 +353,32 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().expiresAt > request.time &&
         ownsFeed(incoming().feedId);
-      allow update: if isOwner() &&
-        isValidLicenseKey(licenseKey) &&
-        isValidLicense(incoming(), licenseKey) &&
-        existing().ownerId == request.auth.uid &&
-        incoming().ownerId == existing().ownerId &&
-        incoming().key == existing().key &&
-        incoming().feedId == existing().feedId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'note',
-          'durationPreset',
-          'durationLabel',
-          'expiresAt',
-        ]) &&
-        ownsFeed(existing().feedId);
+      allow update: if isValidLicenseKey(licenseKey) && (
+        (
+          isOwner() &&
+          isValidLicense(incoming(), licenseKey) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().key == existing().key &&
+          incoming().feedId == existing().feedId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'note',
+            'durationPreset',
+            'durationLabel',
+            'expiresAt',
+            'boundServerId',
+            'boundAt',
+          ]) &&
+          ownsFeed(existing().feedId)
+        ) || (
+          existing().expiresAt > request.time &&
+          isUnboundLicense(existing()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['boundServerId', 'boundAt']) &&
+          isValidServerId(incoming().boundServerId) &&
+          incoming().boundAt == request.time
+        )
+      );
       allow delete: if isOwner() &&
         isValidLicenseKey(licenseKey) &&
         existing().ownerId == request.auth.uid;

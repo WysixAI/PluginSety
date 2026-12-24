@@ -7,9 +7,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   applySameOriginCors,
   buildVerifySuccessResponse,
-  fetchActiveLicenseFromFirestore,
+  extractServerId,
   readJsonBody,
   sendJson,
+  verifyAndBindLicense,
 } from '../../../lib/pluginApi.mjs';
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -23,7 +24,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   try {
     const body = await readJsonBody(req);
     const key = typeof body.key === 'string' ? body.key : '';
-    const result = await fetchActiveLicenseFromFirestore(key);
+    const explicitServerId = typeof body.serverId === 'string' ? body.serverId : '';
+    const serverId = extractServerId(req, explicitServerId);
+    const result = await verifyAndBindLicense(key, serverId);
     if (!result.ok) {
       sendJson(res, result.status, {
         valid: false,

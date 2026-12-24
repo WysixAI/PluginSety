@@ -6,6 +6,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export const LICENSE_KEY_REGEX: RegExp;
+export const SAFE_SERVER_ID_REGEX: RegExp;
 
 export interface VerifiedLicenseData {
   key: string;
@@ -15,21 +16,31 @@ export interface VerifiedLicenseData {
   durationLabel: string;
   createdAt: string;
   expiresAt: string;
+  boundServerId: string;
+  boundAt: string | null;
 }
 
 export type AuthCheckResult =
   | { ok: true; license: VerifiedLicenseData }
   | { ok: false; status: number; error: string };
 
+export function extractServerId(req: IncomingMessage, explicitServerId?: string): string;
+
 export function createSessionToken(
   licenseKey: string,
   expiresAtIso: string,
+  serverId?: string,
 ): {
   token: string;
   sessionExpiresAt: string;
 };
 
 export function fetchActiveLicenseFromFirestore(rawKey: string): Promise<AuthCheckResult>;
+
+export function verifyAndBindLicense(
+  rawKey: string,
+  rawServerId: string,
+): Promise<AuthCheckResult>;
 
 export function authorizeRequest(req: IncomingMessage): Promise<AuthCheckResult>;
 

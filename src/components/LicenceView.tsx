@@ -13,8 +13,10 @@ import {
   KeyRound,
   Plus,
   Search,
+  Server,
   Shuffle,
   Trash2,
+  Unlink,
   X,
 } from 'lucide-react';
 import { loadCreatorServers } from '../data/creatorStorage';
@@ -24,6 +26,7 @@ import {
   deleteCloudLicense,
   ensureUserFeedId,
   listUserLicenses,
+  resetCloudLicenseServer,
   type CloudLicenseRecord,
   type LicenseDurationPreset,
 } from '../data/firestoreApi';
@@ -225,6 +228,7 @@ export function LicenceView() {
 
   // Plugin handshake tester (token stays strictly in React state memory)
   const [testKey, setTestKey] = useState('');
+  const [testServerId, setTestServerId] = useState('');
   const [testToken, setTestToken] = useState<string | null>(null);
   const [testStatus, setTestStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [testResponse, setTestResponse] = useState<string | null>(null);
@@ -366,14 +370,18 @@ export function LicenceView() {
 
   const handleVerifyTestKey = async () => {
     const trimmed = testKey.trim();
+    const trimmedServerId = testServerId.trim();
     if (!trimmed || isTesting) return;
     setIsTesting(true);
     setTestResponse(null);
     try {
+      const payload: { key: string; serverId?: string } = { key: trimmed };
+      if (trimmedServerId) payload.serverId = trimmedServerId;
+
       const response = await fetch('/api/public/licenses/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: trimmed }),
+        body: JSON.stringify(payload),
       });
       const contentType = response.headers.get('content-type') ?? '';
       if (response.status === 404 || !contentType.includes('application/json')) {
@@ -393,13 +401,29 @@ export function LicenceView() {
         token?: string;
         error?: string;
         durationLabel?: string;
+        boundServerId?: string;
+        boundAt?: string | null;
       };
       if (response.ok && data.authorized && data.token) {
         setTestToken(data.token);
+        const serverLabel = data.boundServerId ? ` · serwer: ${data.boundServerId}` : '';
         setTestStatus({
           ok: true,
-          message: `Licencja poprawna (${data.durationLabel ?? 'aktywna'}). Plugin może pobierać sety i aktualizacje.`,
+          message: `Licencja poprawna (${data.durationLabel ?? 'aktywna'}${serverLabel}). Plugin może pobierać sety i aktualizacje.`,
         });
+        if (data.boundServerId) {
+          setLicenses((prev) =>
+            prev.map((entry) =>
+              entry.key === trimmed
+                ? {
+                    ...entry,
+                    boundServerId: data.boundServerId ?? entry.boundServerId,
+                    boundAt: data.boundAt ?? entry.boundAt ?? new Date().toISOString(),
+                  }
+                : entry,
+            ),
+          );
+        }
       } else {
         setTestToken(null);
         setTestStatus({
@@ -420,9 +444,9 @@ export function LicenceView() {
     if (!testToken || isTesting) return;
     setIsTesting(true);
     try {
-      const response = await fetch(path, {
-        headers: { Authorization: `Bearer ${testToken}` },
-      });
+      const headers: Record<string, string> = { Authorization: `Bearer ${testToken}` };
+      if (testServerId.trim()) headers['X-Server-Id'] = testServerId.trim();
+      const response = await fetch(path, { headers });
       const data = (await response.json()) as { authorized?: boolean; error?: string };
       if (response.ok && data.authorized) {
         setTestStatus({
@@ -440,6 +464,23 @@ export function LicenceView() {
       setTestStatus({ ok: false, message: 'Błąd połączenia z API.' });
     } finally {
       setIsTesting(false);
+    }
+  };
+
+  const handleResetLicenseServer = async (key: string) => {
+    setErrorMessage(null);
+    try {
+      await resetCloudLicenseServer(key);
+      setLicenses((prev) =>
+        prev.map((item) =>
+          item.key === key ? { ...item, boundServerId: '', boundAt: null } : item,
+        ),
+      );
+      if (testKey.trim() === key) {
+        setTestToken(null);
+      }
+    } catch {
+      setErrorMessage('Nie udało się odłączyć serwera od licencji.');
     }
   };
 
@@ -548,7 +589,7 @@ export function LicenceView() {
             </span>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-2">
+          <div className="flex flex-col lg:flex-row gap-2">
             <input
               type="text"
               value={testKey}
@@ -561,6 +602,19 @@ export function LicenceView() {
               maxLength={23}
               spellCheck={false}
               className="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0E1014] border border-white/[0.1] text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-400"
+            />
+            <input
+              type="text"
+              value={testServerId}
+              onChange={(event) => {
+                setTestServerId(event.target.value);
+                setTestToken(null);
+              }}
+              placeholder="ID serwera (opcjonalnie, np. smp-01)"
+              aria-label="ID serwera do testu przypisania"
+              maxLength={128}
+              spellCheck={false}
+              className="w-full lg:w-60 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0E1014] border border-white/[0.1] text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-400"
             />
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
@@ -737,6 +791,26 @@ export function LicenceView() {
                       <span aria-hidden="true">·</span>
 
                       <span>Wygasa: {formatDateTime(entry.expiresAt)}</span>
+
+                      <span aria-hidden="true">·</span>
+
+                      <span
+                        className={`inline-flex items-center gap-1 ${
+                          entry.boundServerId ? 'text-sky-400' : 'text-zinc-500'
+                        }`}
+                        title={
+                          entry.boundServerId
+                            ? `Przypisano: ${entry.boundServerId}${
+                                entry.boundAt ? ` (${formatDateTime(entry.boundAt)})` : ''
+                              }`
+                            : 'Przypisze się automatycznie do pierwszego serwera, który użyje klucza'
+                        }
+                      >
+                        <Server className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span className={entry.boundServerId ? 'font-mono truncate max-w-[180px]' : ''}>
+                          {entry.boundServerId ? entry.boundServerId : 'Wolna'}
+                        </span>
+                      </span>
                     </div>
                   </div>
 
@@ -776,6 +850,19 @@ export function LicenceView() {
                         </>
                       )}
                     </button>
+
+                    {entry.boundServerId && (
+                      <button
+                        type="button"
+                        onClick={() => void handleResetLicenseServer(entry.key)}
+                        aria-label={`Odłącz serwer od licencji ${entry.key}`}
+                        title="Odłącz przypisany serwer (pozwól aktywować na nowym)"
+                        className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-xs font-medium text-sky-300 whitespace-nowrap transition-colors cursor-pointer"
+                      >
+                        <Unlink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Odłącz serwer</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"

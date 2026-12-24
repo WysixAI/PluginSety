@@ -397,14 +397,19 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
               {[
                 {
                   key: 'verify-license',
-                  label: '1. Weryfikacja licencji (zwraca token sesji)',
+                  label: '1. Weryfikacja i przypisanie licencji do serwera (zwraca token sesji)',
                   method: 'POST',
                   path: '/api/public/licenses/verify',
                   preview: {
-                    body: { key: 'aB3k9-Zp2M1-qR8x4-Lm7N2' },
+                    body: {
+                      key: 'aB3k9-Zp2M1-qR8x4-Lm7N2',
+                      serverId: 'survival-smp-01',
+                    },
                     response: {
                       valid: true,
                       authorized: true,
+                      serverBound: true,
+                      boundServerId: 'survival-smp-01',
                       tokenType: 'Bearer',
                       token: '<otrzymany-token>',
                       endpoints: {

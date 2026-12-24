@@ -93,6 +93,15 @@
         "expiresAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "boundServerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9._:\\-]*$"
+        },
+        "boundAt": {
+          "type": ["string", "null"],
+          "format": "date-time"
         }
       },
       "required": [

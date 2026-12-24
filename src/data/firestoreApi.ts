@@ -14,6 +14,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -35,6 +36,8 @@ export interface CloudLicenseRecord {
   durationLabel: string;
   createdAt: string;
   expiresAt: string;
+  boundServerId: string;
+  boundAt: string | null;
 }
 
 export interface CloudPublishedSetRecord {
@@ -153,6 +156,8 @@ export async function listUserLicenses(uid: string): Promise<CloudLicenseRecord[
         durationLabel: String(data.durationLabel ?? data.durationPreset ?? '1D'),
         createdAt: timestampToIso(data.createdAt),
         expiresAt: timestampToIso(data.expiresAt),
+        boundServerId: typeof data.boundServerId === 'string' ? data.boundServerId : '',
+        boundAt: data.boundAt ? timestampToIso(data.boundAt) : null,
       };
     });
     return items.sort(
@@ -191,6 +196,8 @@ export async function createCloudLicense(params: {
       durationLabel: safeDurationLabel,
       createdAt: serverTimestamp(),
       expiresAt: Timestamp.fromDate(params.expiresAt),
+      boundServerId: '',
+      boundAt: null,
     });
 
     return {
@@ -202,9 +209,23 @@ export async function createCloudLicense(params: {
       durationLabel: safeDurationLabel,
       createdAt: new Date().toISOString(),
       expiresAt: params.expiresAt.toISOString(),
+      boundServerId: '',
+      boundAt: null,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, docPath);
+  }
+}
+
+export async function resetCloudLicenseServer(key: string): Promise<void> {
+  const docPath = `licenses/${key}`;
+  try {
+    await updateDoc(doc(db, 'licenses', key), {
+      boundServerId: '',
+      boundAt: null,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, docPath);
   }
 }
 

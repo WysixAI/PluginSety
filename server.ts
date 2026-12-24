@@ -11,10 +11,11 @@ import {
   applySameOriginCors,
   authorizeRequest,
   buildVerifySuccessResponse,
-  fetchActiveLicenseFromFirestore,
+  extractServerId,
   fetchFeedChangelogFromFirestore,
   fetchFeedSetsFromFirestore,
   sendJson,
+  verifyAndBindLicense,
 } from './lib/pluginApi.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -31,11 +32,13 @@ async function startServer() {
     next();
   });
 
-  // Public Plugin API: verify license via POST (preferred so keys stay out of URLs/logs)
+  // Public Plugin API: verify & bind license to calling server via POST
   app.post('/api/public/licenses/verify', async (req, res) => {
-    const body = req.body as { key?: unknown };
+    const body = req.body as { key?: unknown; serverId?: unknown };
     const key = typeof body?.key === 'string' ? body.key : '';
-    const result = await fetchActiveLicenseFromFirestore(key);
+    const explicitServerId = typeof body?.serverId === 'string' ? body.serverId : '';
+    const serverId = extractServerId(req, explicitServerId);
+    const result = await verifyAndBindLicense(key, serverId);
     if (!result.ok) {
       sendJson(res, result.status, {
         valid: false,
@@ -47,9 +50,12 @@ async function startServer() {
     sendJson(res, 200, buildVerifySuccessResponse(result.license));
   });
 
-  // Public Plugin API: verify license via GET
+  // Public Plugin API: verify & bind license to calling server via GET
   app.get('/api/public/licenses/:key', async (req, res) => {
-    const result = await fetchActiveLicenseFromFirestore(req.params.key);
+    const queryServerId =
+      typeof req.query?.serverId === 'string' ? req.query.serverId : '';
+    const serverId = extractServerId(req, queryServerId);
+    const result = await verifyAndBindLicense(req.params.key, serverId);
     if (!result.ok) {
       sendJson(res, result.status, {
         valid: false,

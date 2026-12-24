@@ -7,8 +7,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   applySameOriginCors,
   buildVerifySuccessResponse,
-  fetchActiveLicenseFromFirestore,
+  extractServerId,
   sendJson,
+  verifyAndBindLicense,
 } from '../../../lib/pluginApi.mjs';
 
 function extractParam(req: IncomingMessage, name: string): string {
@@ -31,7 +32,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   try {
     const key = extractParam(req, 'key');
-    const result = await fetchActiveLicenseFromFirestore(key);
+    const urlObj = new URL(req.url ?? '/', 'http://localhost');
+    const queryServerId = urlObj.searchParams.get('serverId') ?? '';
+    const serverId = extractServerId(req, queryServerId);
+    const result = await verifyAndBindLicense(key, serverId);
     if (!result.ok) {
       sendJson(res, result.status, {
         valid: false,
