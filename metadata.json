@@ -1,0 +1,6 @@
+{
+  "name": "Workspace",
+  "description": "Prosta przestrzeń robocza z kategoriami Dashboard i Creator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
