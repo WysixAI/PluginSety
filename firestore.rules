@@ -263,13 +263,13 @@ service cloud.firestore {
         isValidFeedId(feedId) &&
         existing().ownerId == request.auth.uid;
 
-      // Published sets subcollection (Master Gate checks parent apiFeed)
+      // Published sets subcollection (capability-gated by unguessable feedId)
       match /sets/{setId} {
         allow get: if isValidFeedId(feedId) &&
           isValidId(setId) &&
           exists(/databases/$(database)/documents/apiFeeds/$(feedId));
         allow list: if isValidFeedId(feedId) &&
-          exists(/databases/$(database)/documents/apiFeeds/$(feedId));
+          (request.query.limit == null || request.query.limit <= 100);
         allow create: if isOwner() &&
           isValidFeedId(feedId) &&
           isValidId(setId) &&
@@ -304,13 +304,13 @@ service cloud.firestore {
           ownsFeed(feedId);
       }
 
-      // Changelog subcollection (Master Gate checks parent apiFeed)
+      // Changelog subcollection (capability-gated by unguessable feedId)
       match /changelog/{releaseId} {
         allow get: if isValidFeedId(feedId) &&
           isValidId(releaseId) &&
           exists(/databases/$(database)/documents/apiFeeds/$(feedId));
         allow list: if isValidFeedId(feedId) &&
-          exists(/databases/$(database)/documents/apiFeeds/$(feedId));
+          (request.query.limit == null || request.query.limit <= 100);
         allow create: if isOwner() &&
           isValidFeedId(feedId) &&
           isValidId(releaseId) &&
