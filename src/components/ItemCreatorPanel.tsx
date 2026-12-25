@@ -387,6 +387,7 @@ export function ItemCreatorPanel({
               mode: 'player',
               value: 'MHF_Steve',
             };
+            const isCustomTextureMode = activeHead.mode !== 'player';
             const headHint = getHeadFormatHint(activeHead);
             const headResolved = resolveHeadPreview(activeHead);
 
@@ -401,12 +402,12 @@ export function ItemCreatorPanel({
                         updateItem({
                           head: {
                             mode: 'player',
-                            value: activeHead.mode === 'player' ? activeHead.value : 'MHF_Steve',
+                            value: !isCustomTextureMode ? activeHead.value : 'MHF_Steve',
                           },
                         })
                       }
                       className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
-                        activeHead.mode === 'player'
+                        !isCustomTextureMode
                           ? 'bg-white/[0.1] text-zinc-100'
                           : 'text-zinc-500 hover:text-zinc-300'
                       }`}
@@ -418,13 +419,13 @@ export function ItemCreatorPanel({
                       onClick={() =>
                         updateItem({
                           head: {
-                            mode: 'texture',
-                            value: activeHead.mode === 'texture' ? activeHead.value : '',
+                            mode: 'base64',
+                            value: isCustomTextureMode ? activeHead.value : '',
                           },
                         })
                       }
                       className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
-                        activeHead.mode === 'texture'
+                        isCustomTextureMode
                           ? 'bg-white/[0.1] text-zinc-100'
                           : 'text-zinc-500 hover:text-zinc-300'
                       }`}
@@ -443,13 +444,35 @@ export function ItemCreatorPanel({
                   />
 
                   <div className="flex-1 min-w-0 space-y-1.5">
-                    {activeHead.mode === 'player' ? (
+                    {!isCustomTextureMode ? (
                       <input
                         type="text"
                         value={activeHead.value}
                         onChange={(event) =>
                           updateItem({ head: { mode: 'player', value: event.target.value } })
                         }
+                        onPaste={(event) => {
+                          const pasted = event.clipboardData.getData('text').trim();
+                          if (
+                            pasted.length > 16 ||
+                            pasted.startsWith('http') ||
+                            pasted.startsWith('eyJ') ||
+                            pasted.startsWith('/give')
+                          ) {
+                            event.preventDefault();
+                            const extracted = extractCleanTextureValue(pasted);
+                            updateItem({
+                              head: {
+                                mode:
+                                  pasted.startsWith('http') &&
+                                  !pasted.includes('textures.minecraft.net/texture/')
+                                    ? 'url'
+                                    : 'base64',
+                                value: extracted ?? pasted,
+                              },
+                            });
+                          }
+                        }}
                         placeholder="np. MHF_Steve, Notch, Herobrine"
                         aria-label="Nick gracza Minecraft dla główki"
                         maxLength={16}
@@ -463,7 +486,14 @@ export function ItemCreatorPanel({
                         onChange={(event) => {
                           const raw = event.target.value;
                           const extracted = extractCleanTextureValue(raw);
-                          updateItem({ head: { mode: 'texture', value: extracted ?? raw } });
+                          const finalValue = extracted ?? raw;
+                          const trimmed = finalValue.trim();
+                          const nextMode =
+                            trimmed.startsWith('http') &&
+                            !trimmed.includes('textures.minecraft.net/texture/')
+                              ? 'url'
+                              : 'base64';
+                          updateItem({ head: { mode: nextMode, value: finalValue } });
                         }}
                         placeholder="Wklej Value (Base64), Minecraft-URL albo całą komendę /give z minecraft-heads.com"
                         aria-label="Custom tekstura główki Base64, URL lub komenda /give"
@@ -518,7 +548,7 @@ export function ItemCreatorPanel({
                   </div>
                 </div>
 
-                {activeHead.mode === 'texture' && (
+                {isCustomTextureMode && (
                   <p className="text-[11px] text-zinc-500 leading-relaxed">
                     Nie wklejaj linku do strony (np.{' '}
                     <span className="font-mono text-zinc-400">minecraft-heads.com/custom-heads/...</span>

@@ -215,7 +215,7 @@ export function buildNormalizedHeadPayload(
 
   if (isMinecraftHeadsPageUrl(rawValue)) {
     return {
-      mode: 'texture',
+      mode: 'url',
       value: rawValue,
     };
   }
@@ -226,7 +226,7 @@ export function buildNormalizedHeadPayload(
     const textureUrl = `https://textures.minecraft.net/texture/${cleanValue}`;
     const textureValue = btoa(JSON.stringify({ textures: { SKIN: { url: textureUrl } } }));
     return {
-      mode: 'texture',
+      mode: 'base64',
       value: textureValue,
       textureValue,
       textureUrl,
@@ -237,7 +237,7 @@ export function buildNormalizedHeadPayload(
   if (fromBase64) {
     const normalizedBase64 = cleanValue.replace(/\s+/g, '');
     return {
-      mode: 'texture',
+      mode: 'base64',
       value: normalizedBase64,
       textureValue: normalizedBase64,
       textureUrl: fromBase64,
@@ -249,21 +249,21 @@ export function buildNormalizedHeadPayload(
     if (directUrl.includes('textures.minecraft.net/texture/')) {
       const textureValue = btoa(JSON.stringify({ textures: { SKIN: { url: directUrl } } }));
       return {
-        mode: 'texture',
+        mode: 'base64',
         value: textureValue,
         textureValue,
         textureUrl: directUrl,
       };
     }
     return {
-      mode: 'texture',
+      mode: 'url',
       value: directUrl,
       textureUrl: directUrl,
     };
   }
 
   return {
-    mode: 'texture',
+    mode: 'base64',
     value: cleanValue,
   };
 }

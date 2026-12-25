@@ -56,11 +56,17 @@ function sanitizeSlotData(raw: unknown): SlotItemData {
     ...(typeof obj.head === 'object' &&
     obj.head !== null &&
     ((obj.head as Record<string, unknown>).mode === 'player' ||
-      (obj.head as Record<string, unknown>).mode === 'texture') &&
+      (obj.head as Record<string, unknown>).mode === 'texture' ||
+      (obj.head as Record<string, unknown>).mode === 'base64' ||
+      (obj.head as Record<string, unknown>).mode === 'url') &&
     typeof (obj.head as Record<string, unknown>).value === 'string'
       ? {
           head: {
-            mode: (obj.head as Record<string, unknown>).mode as 'player' | 'texture',
+            mode: (obj.head as Record<string, unknown>).mode as
+              | 'player'
+              | 'texture'
+              | 'base64'
+              | 'url',
             value: (obj.head as Record<string, unknown>).value as string,
           },
         }
