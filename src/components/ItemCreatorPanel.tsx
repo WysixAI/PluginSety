@@ -18,7 +18,12 @@ import {
   getMaterialTexture,
 } from '../data/minecraftData';
 import { createEmptySlotItem, type SlotHeadData, type SlotItemData } from '../types/creator';
-import { HEAD_PRESETS, getHeadFormatHint, resolveHeadPreview } from '../lib/skullTexture';
+import {
+  HEAD_PRESETS,
+  extractCleanTextureValue,
+  getHeadFormatHint,
+  resolveHeadPreview,
+} from '../lib/skullTexture';
 import { MinecraftFormattedLine } from './MinecraftFormattedLine';
 import { MinecraftHeadPreview } from './MinecraftHeadPreview';
 
@@ -455,11 +460,13 @@ export function ItemCreatorPanel({
                       <textarea
                         rows={2}
                         value={activeHead.value}
-                        onChange={(event) =>
-                          updateItem({ head: { mode: 'texture', value: event.target.value } })
-                        }
-                        placeholder="Wklej Base64 (np. z minecraft-heads.com) lub link textures.minecraft.net/texture/..."
-                        aria-label="Custom tekstura główki Base64 lub URL"
+                        onChange={(event) => {
+                          const raw = event.target.value;
+                          const extracted = extractCleanTextureValue(raw);
+                          updateItem({ head: { mode: 'texture', value: extracted ?? raw } });
+                        }}
+                        placeholder="Wklej Value (Base64), Minecraft-URL albo całą komendę /give z minecraft-heads.com"
+                        aria-label="Custom tekstura główki Base64, URL lub komenda /give"
                         spellCheck={false}
                         className="w-full px-2.5 py-1.5 rounded-lg bg-[#13161D] border border-white/[0.1] text-[11px] font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-400 resize-none"
                       />
@@ -513,10 +520,14 @@ export function ItemCreatorPanel({
 
                 {activeHead.mode === 'texture' && (
                   <p className="text-[11px] text-zinc-500 leading-relaxed">
-                    Dla postaci spoza Minecrafta (np. P.E.K.K.A., anime, inne gry) wybierz{' '}
-                    <span className="text-zinc-300">Custom tekstura</span> i wklej wartość{' '}
-                    <span className="font-mono text-zinc-300">Base64 (Value)</span> lub link{' '}
-                    <span className="font-mono text-zinc-300">textures.minecraft.net</span>.
+                    Nie wklejaj linku do strony (np.{' '}
+                    <span className="font-mono text-zinc-400">minecraft-heads.com/custom-heads/...</span>
+                    ). Na stronie główki zjedź do sekcji{' '}
+                    <span className="text-zinc-300">For Developers</span> i skopiuj{' '}
+                    <span className="font-mono text-zinc-300">Value</span> (Base64),{' '}
+                    <span className="font-mono text-zinc-300">Minecraft-URL</span> albo wklej całą
+                    komendę <span className="font-mono text-zinc-300">/give</span> (wyciągnę teksturę
+                    automatycznie).
                   </p>
                 )}
               </div>

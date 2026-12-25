@@ -20,6 +20,9 @@ export interface CustomNbtEntry {
 export interface SlotHeadData {
   mode: 'player' | 'texture';
   value: string;
+  textureValue?: string;
+  textureUrl?: string;
+  owner?: string;
 }
 
 export interface SlotItemData {

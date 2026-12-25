@@ -19,6 +19,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { buildNormalizedHeadPayload } from '../lib/skullTexture';
 import type { SlotItemData } from '../types/creator';
 
 export const LICENSE_KEY_REGEX =
@@ -285,10 +286,20 @@ export async function publishCloudSet(params: {
   const trimmedSetName = (params.setName.trim() || 'Set').slice(0, 120);
   const trimmedSymbol = (params.serverSymbolId.trim() || 'star').slice(0, 64);
 
-  // Enforce max 27 slot keys matching firestore.rules
+  // Enforce max 27 slot keys matching firestore.rules and enrich PLAYER_HEAD data for plugins
   const boundedSlots: Record<string, SlotItemData> = {};
   for (const [k, v] of Object.entries(params.slots).slice(0, 27)) {
-    boundedSlots[String(k)] = v;
+    const cleanSlot: SlotItemData = { ...v };
+    delete cleanSlot.head;
+    if (v.material === 'PLAYER_HEAD' || v.head?.value?.trim()) {
+      const normalizedHead = buildNormalizedHeadPayload(
+        v.head ?? (v.material === 'PLAYER_HEAD' ? { mode: 'player', value: 'MHF_Steve' } : undefined),
+      );
+      if (normalizedHead) {
+        cleanSlot.head = normalizedHead;
+      }
+    }
+    boundedSlots[String(k)] = cleanSlot;
   }
 
   let slug = params.existing?.slug;

@@ -53,6 +53,18 @@ function sanitizeSlotData(raw: unknown): SlotItemData {
             typeof (n as Record<string, unknown>).value === 'string',
         )
       : [],
+    ...(typeof obj.head === 'object' &&
+    obj.head !== null &&
+    ((obj.head as Record<string, unknown>).mode === 'player' ||
+      (obj.head as Record<string, unknown>).mode === 'texture') &&
+    typeof (obj.head as Record<string, unknown>).value === 'string'
+      ? {
+          head: {
+            mode: (obj.head as Record<string, unknown>).mode as 'player' | 'texture',
+            value: (obj.head as Record<string, unknown>).value as string,
+          },
+        }
+      : {}),
   };
 }
 
@@ -136,6 +148,7 @@ export function countPopulatedSlots(slots: Record<number, SlotItemData>): number
         item.enchantments.length > 0 ||
         item.lore.length > 0 ||
         item.customNbt.length > 0 ||
+        item.head?.value?.trim() ||
         item.unbreakable,
     ),
   ).length;

@@ -51,6 +51,7 @@ export function MinecraftHeadPreview({
           src={resolved.url}
           alt=""
           draggable={false}
+          referrerPolicy="no-referrer"
           onError={() => setFailedUrl(resolved.url)}
           className="absolute max-w-none h-auto w-[800%] -left-[100%] -top-[100%] pixelated"
         />
@@ -58,6 +59,7 @@ export function MinecraftHeadPreview({
           src={resolved.url}
           alt=""
           draggable={false}
+          referrerPolicy="no-referrer"
           className="absolute max-w-none h-auto w-[800%] -left-[500%] -top-[100%] pixelated"
         />
       </div>
@@ -69,6 +71,7 @@ export function MinecraftHeadPreview({
       src={resolved.url}
       alt={alt}
       draggable={false}
+      referrerPolicy="no-referrer"
       onError={() => setFailedUrl(resolved.url)}
       className={`${className} object-cover rounded-[2px] pixelated shrink-0 select-none pointer-events-none`}
     />
