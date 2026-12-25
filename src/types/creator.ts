@@ -17,6 +17,11 @@ export interface CustomNbtEntry {
   value: string;
 }
 
+export interface SlotHeadData {
+  mode: 'player' | 'texture';
+  value: string;
+}
+
 export interface SlotItemData {
   material: string;
   displayName: string;
@@ -29,6 +34,7 @@ export interface SlotItemData {
   hideAttributes: boolean;
   hideUnbreakable: boolean;
   customNbt: CustomNbtEntry[];
+  head?: SlotHeadData;
 }
 
 export interface ServerSetItem {

@@ -15,6 +15,7 @@ import { getServerSymbolIcon } from '../data/serverSymbols';
 import type { MinecraftServer, ServerSetItem, SlotItemData } from '../types/creator';
 import { ItemCreatorPanel } from './ItemCreatorPanel';
 import { MinecraftFormattedLine } from './MinecraftFormattedLine';
+import { MinecraftHeadPreview } from './MinecraftHeadPreview';
 
 interface SetGridEditorProps {
   server: MinecraftServer;
@@ -35,6 +36,7 @@ function isSlotPopulated(item: SlotItemData | undefined): item is SlotItemData {
       item.enchantments.length > 0 ||
       item.lore.length > 0 ||
       item.customNbt.length > 0 ||
+      Boolean(item.head?.value.trim()) ||
       item.unbreakable,
   );
 }
@@ -167,9 +169,15 @@ export function SetGridEditor({
                       {index + 1}
                     </span>
 
-                    {populated && (texture || MaterialIcon) ? (
+                    {populated && (slotData.material === 'PLAYER_HEAD' || texture || MaterialIcon) ? (
                       <div className="flex flex-col items-center justify-center gap-1 w-full px-0.5 pt-2 min-w-0">
-                        {texture ? (
+                        {slotData.material === 'PLAYER_HEAD' ? (
+                          <MinecraftHeadPreview
+                            head={slotData.head}
+                            alt={cleanTitle}
+                            className="w-8 h-8 sm:w-6 sm:h-6 lg:w-7 lg:h-7 xl:w-8 xl:h-8"
+                          />
+                        ) : texture ? (
                           <img
                             src={texture}
                             alt={cleanTitle}

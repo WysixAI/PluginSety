@@ -17,8 +17,10 @@ import {
   getMaterialOption,
   getMaterialTexture,
 } from '../data/minecraftData';
-import { createEmptySlotItem, type SlotItemData } from '../types/creator';
+import { createEmptySlotItem, type SlotHeadData, type SlotItemData } from '../types/creator';
+import { HEAD_PRESETS, getHeadFormatHint, resolveHeadPreview } from '../lib/skullTexture';
 import { MinecraftFormattedLine } from './MinecraftFormattedLine';
+import { MinecraftHeadPreview } from './MinecraftHeadPreview';
 
 interface ItemCreatorPanelProps {
   slotNumber: number;
@@ -52,6 +54,7 @@ export function ItemCreatorPanel({
       current.enchantments.length > 0 ||
       current.lore.length > 0 ||
       current.customNbt.length > 0 ||
+      Boolean(current.head?.value.trim()) ||
       current.unbreakable,
   );
 
@@ -258,7 +261,13 @@ export function ItemCreatorPanel({
                 Wybrany item
               </div>
               <div className="w-full min-h-[42px] px-2.5 py-1.5 rounded-lg bg-[#0E1014] border border-white/[0.1] flex items-center gap-2.5 min-w-0">
-                {selectedTexture ? (
+                {current.material === 'PLAYER_HEAD' ? (
+                  <MinecraftHeadPreview
+                    head={current.head}
+                    alt={selectedMaterial?.label ?? 'Główka'}
+                    className="w-6 h-6"
+                  />
+                ) : selectedTexture ? (
                   <img
                     src={selectedTexture}
                     alt={selectedMaterial?.label ?? current.material}
@@ -328,7 +337,16 @@ export function ItemCreatorPanel({
                       <button
                         key={mat.id}
                         type="button"
-                        onClick={() => updateItem({ material: mat.id })}
+                        onClick={() => {
+                          if (mat.id === 'PLAYER_HEAD' && !current.head?.value.trim()) {
+                            updateItem({
+                              material: mat.id,
+                              head: { mode: 'player', value: 'MHF_Steve' },
+                            });
+                          } else {
+                            updateItem({ material: mat.id });
+                          }
+                        }}
                         title={mat.id}
                         aria-pressed={isSelected}
                         className={`flex items-center gap-2 px-2 py-1.5 rounded-md border text-left transition-colors duration-100 cursor-pointer min-w-0 ${
@@ -357,6 +375,153 @@ export function ItemCreatorPanel({
               )}
             </div>
           </div>
+
+          {/* Custom Player Head / Skin Texture Section */}
+          {current.material === 'PLAYER_HEAD' && (() => {
+            const activeHead: SlotHeadData = current.head ?? {
+              mode: 'player',
+              value: 'MHF_Steve',
+            };
+            const headHint = getHeadFormatHint(activeHead);
+            const headResolved = resolveHeadPreview(activeHead);
+
+            return (
+              <div className="rounded-lg bg-[#0E1014] border border-white/[0.08] p-3 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-zinc-300">Wygląd główki</span>
+                  <div className="inline-flex items-center p-0.5 rounded-md bg-[#13161D] border border-white/[0.08]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateItem({
+                          head: {
+                            mode: 'player',
+                            value: activeHead.mode === 'player' ? activeHead.value : 'MHF_Steve',
+                          },
+                        })
+                      }
+                      className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                        activeHead.mode === 'player'
+                          ? 'bg-white/[0.1] text-zinc-100'
+                          : 'text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      Nick gracza
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateItem({
+                          head: {
+                            mode: 'texture',
+                            value: activeHead.mode === 'texture' ? activeHead.value : '',
+                          },
+                        })
+                      }
+                      className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                        activeHead.mode === 'texture'
+                          ? 'bg-white/[0.1] text-zinc-100'
+                          : 'text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      Custom tekstura
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live head preview + input */}
+                <div className="flex items-start gap-3">
+                  <MinecraftHeadPreview
+                    head={activeHead}
+                    alt="Podgląd główki"
+                    className="w-12 h-12 rounded-md border border-white/[0.12]"
+                  />
+
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    {activeHead.mode === 'player' ? (
+                      <input
+                        type="text"
+                        value={activeHead.value}
+                        onChange={(event) =>
+                          updateItem({ head: { mode: 'player', value: event.target.value } })
+                        }
+                        placeholder="np. MHF_Steve, Notch, Herobrine"
+                        aria-label="Nick gracza Minecraft dla główki"
+                        maxLength={16}
+                        spellCheck={false}
+                        className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#13161D] border border-white/[0.1] text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-400"
+                      />
+                    ) : (
+                      <textarea
+                        rows={2}
+                        value={activeHead.value}
+                        onChange={(event) =>
+                          updateItem({ head: { mode: 'texture', value: event.target.value } })
+                        }
+                        placeholder="Wklej Base64 (np. z minecraft-heads.com) lub link textures.minecraft.net/texture/..."
+                        aria-label="Custom tekstura główki Base64 lub URL"
+                        spellCheck={false}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#13161D] border border-white/[0.1] text-[11px] font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-400 resize-none"
+                      />
+                    )}
+                    {headHint && (
+                      <p
+                        className={`text-[11px] leading-snug ${
+                          headResolved ? 'text-emerald-400' : 'text-amber-400'
+                        }`}
+                      >
+                        {headHint}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Quick Presets */}
+                <div className="space-y-1.5">
+                  <span className="block text-[10px] uppercase tracking-wider text-zinc-500">
+                    Szybkie presety
+                  </span>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {HEAD_PRESETS.map((preset) => {
+                      const isPresetActive =
+                        activeHead.mode === 'player' &&
+                        activeHead.value.toLowerCase() === preset.value.toLowerCase();
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() =>
+                            updateItem({ head: { mode: 'player', value: preset.value } })
+                          }
+                          className={`flex items-center gap-1.5 px-1.5 py-1 rounded-md border text-[11px] transition-colors cursor-pointer min-w-0 ${
+                            isPresetActive
+                              ? 'bg-white/[0.1] border-zinc-400/70 text-zinc-100'
+                              : 'bg-[#13161D] border-white/[0.06] text-zinc-400 hover:text-zinc-100 hover:border-white/[0.16]'
+                          }`}
+                        >
+                          <MinecraftHeadPreview
+                            head={{ mode: 'player', value: preset.value }}
+                            alt={preset.label}
+                            className="w-4 h-4"
+                          />
+                          <span className="truncate">{preset.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {activeHead.mode === 'texture' && (
+                  <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    Dla postaci spoza Minecrafta (np. P.E.K.K.A., anime, inne gry) wybierz{' '}
+                    <span className="text-zinc-300">Custom tekstura</span> i wklej wartość{' '}
+                    <span className="font-mono text-zinc-300">Base64 (Value)</span> lub link{' '}
+                    <span className="font-mono text-zinc-300">textures.minecraft.net</span>.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* 2. Display Name, Color Palette, HEX & Gradient + CustomModelData */}
@@ -857,14 +1022,20 @@ export function ItemCreatorPanel({
             <div className="text-xs font-medium text-zinc-400">Podgląd itemu</div>
             <div className="rounded-lg bg-[#0B0914] border border-indigo-500/35 px-3.5 py-3 text-xs leading-relaxed space-y-1">
               <div className="flex items-center gap-2 font-medium min-w-0">
-                {selectedTexture && (
+                {current.material === 'PLAYER_HEAD' ? (
+                  <MinecraftHeadPreview
+                    head={current.head}
+                    alt={selectedMaterial?.label ?? 'Główka'}
+                    className="w-5 h-5"
+                  />
+                ) : selectedTexture ? (
                   <img
                     src={selectedTexture}
                     alt={selectedMaterial?.label ?? current.material}
                     draggable={false}
                     className="w-5 h-5 object-contain pixelated shrink-0 select-none pointer-events-none"
                   />
-                )}
+                ) : null}
                 <span className="truncate">
                   <MinecraftFormattedLine text={previewTitle} defaultColor="#FFFFFF" />
                 </span>

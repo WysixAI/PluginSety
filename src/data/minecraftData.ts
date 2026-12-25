@@ -156,6 +156,12 @@ export const MINECRAFT_MATERIALS: MinecraftMaterialOption[] = [
     category: 'misc',
     texture: '/assets/aistudio/totem_of_undying__1__2ee3ccdd.png',
   },
+  {
+    id: 'PLAYER_HEAD',
+    label: 'Player Head (Główka)',
+    category: 'misc',
+    texture: 'https://mc-heads.net/avatar/MHF_Steve/64',
+  },
 ];
 
 export interface MinecraftEnchantOption {
