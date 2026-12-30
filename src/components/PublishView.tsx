@@ -393,7 +393,7 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
         {activeTab === 'api' ? (
           <div className="space-y-8">
             {/* Public API Endpoints Overview */}
-            <div className="rounded-xl bg-[#13161D] border border-white/[0.08] divide-y divide-white/[0.06]">
+            <div className="rounded-xl ui-stroke-panel bg-[#13161D]/95 border border-white/[0.08] divide-y divide-white/[0.06]">
               {[
                 {
                   key: 'verify-license',
@@ -531,7 +531,7 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
                   </button>
                 </div>
               ) : (
-                <div className="rounded-xl bg-[#13161D] border border-white/[0.08] divide-y divide-white/[0.06]">
+                <div className="rounded-xl ui-stroke-panel bg-[#13161D]/95 border border-white/[0.08] divide-y divide-white/[0.06]">
                   {creatorSetEntries.map(({ server, setItem, published }) => {
                     const ServerIcon = getServerSymbolIcon(server.symbolId);
                     const slotCount = countPopulatedSlots(setItem.slots);
@@ -588,7 +588,7 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
                               <button
                                 type="button"
                                 onClick={() => openPublishModal(server, setItem, published)}
-                                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+                                className="ui-btn-shimmer inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white text-xs font-medium whitespace-nowrap cursor-pointer"
                               >
                                 <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                 <span>Aktualizuj API</span>
@@ -640,7 +640,7 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
                             <button
                               type="button"
                               onClick={() => openPublishModal(server, setItem)}
-                              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+                              className="ui-btn-shimmer inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white text-xs font-medium whitespace-nowrap cursor-pointer"
                             >
                               <UploadCloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               <span>Opublikuj do API</span>
@@ -660,7 +660,7 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
                 <h2 className="text-sm font-bold text-zinc-300">
                   Inne opublikowane w API
                 </h2>
-                <div className="rounded-xl bg-[#13161D] border border-white/[0.08] divide-y divide-white/[0.06]">
+                <div className="rounded-xl ui-stroke-panel bg-[#13161D]/95 border border-white/[0.08] divide-y divide-white/[0.06]">
                   {orphanedPublished.map((record) => {
                     const SymbolIcon = getServerSymbolIcon(
                       isServerSymbolId(record.serverSymbolId) ? record.serverSymbolId : 'star',
@@ -763,7 +763,7 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
                 </button>
               </div>
             ) : (
-              <div className="rounded-xl bg-[#13161D] border border-white/[0.08] divide-y divide-white/[0.06]">
+              <div className="rounded-xl ui-stroke-panel bg-[#13161D]/95 border border-white/[0.08] divide-y divide-white/[0.06]">
                 {changelog.map((entry) => (
                   <article key={entry.id} className="px-6 py-5 space-y-3">
                     <div className="flex items-start justify-between gap-4">

@@ -17,6 +17,7 @@ import {
   sendJson,
   verifyAndBindLicense,
 } from './lib/pluginApi.mjs';
+import { generateSetsWithAi, verifyOwnerBearerToken } from './lib/aiGenerator.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,6 +31,47 @@ async function startServer() {
   app.use('/api/public', (req, res, next) => {
     if (applySameOriginCors(req, res)) return;
     next();
+  });
+
+  app.use('/api/ai', (req, res, next) => {
+    if (applySameOriginCors(req, res)) return;
+    next();
+  });
+
+  // Owner-only AI Set Generator proxy (keeps Xkiro & OpenRouter API keys server-side)
+  app.post('/api/ai/generate-set', async (req, res) => {
+    try {
+      const auth = await verifyOwnerBearerToken(req);
+      if (!auth.ok) {
+        sendJson(res, auth.status, { ok: false, error: auth.error });
+        return;
+      }
+
+      const body = (req.body ?? {}) as {
+        provider?: unknown;
+        model?: unknown;
+        prompt?: unknown;
+        count?: unknown;
+        serverName?: unknown;
+      };
+      const result = await generateSetsWithAi({
+        provider: typeof body.provider === 'string' ? body.provider : '',
+        model: typeof body.model === 'string' ? body.model : '',
+        prompt: typeof body.prompt === 'string' ? body.prompt : '',
+        count: typeof body.count === 'number' ? body.count : 1,
+        serverName: typeof body.serverName === 'string' ? body.serverName : '',
+      });
+      if (!result.ok) {
+        sendJson(res, result.status, { ok: false, error: result.error });
+        return;
+      }
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendJson(res, 500, {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Internal server error',
+      });
+    }
   });
 
   // Public Plugin API: verify & bind license to calling server via POST

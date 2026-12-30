@@ -557,7 +557,7 @@ export function LicenceView() {
           <button
             type="button"
             onClick={openAddModal}
-            className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white text-xs font-medium whitespace-nowrap shrink-0 self-start sm:self-auto transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+            className="ui-btn-shimmer inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white text-xs font-medium whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
           >
             <Plus className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
             <span>Dodaj licencję</span>
@@ -579,7 +579,7 @@ export function LicenceView() {
         )}
 
         {/* Plugin License Handshake Tester */}
-        <div className="rounded-xl bg-[#13161D] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+        <div className="ui-stroke-panel rounded-xl bg-[#13161D]/95 border border-white/[0.08] p-4 sm:p-5 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
             <h2 className="text-xs font-bold text-zinc-200">
               Test autoryzacji pluginu
@@ -621,7 +621,7 @@ export function LicenceView() {
                 type="button"
                 onClick={() => void handleVerifyTestKey()}
                 disabled={isTesting || !LICENSE_KEY_REGEX.test(testKey.trim())}
-                className="inline-flex items-center justify-center min-h-[38px] px-3.5 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-40 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+                className="ui-btn-shimmer inline-flex items-center justify-center min-h-[38px] px-3.5 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-40 text-xs font-medium whitespace-nowrap cursor-pointer"
               >
                 Sprawdź licencję
               </button>
@@ -733,7 +733,7 @@ export function LicenceView() {
             Brak licencji pasujących do wybranego filtra.
           </div>
         ) : (
-          <div className="rounded-xl bg-[#13161D] border border-white/[0.08] divide-y divide-white/[0.06]">
+          <div className="ui-stroke-panel rounded-xl bg-[#13161D]/95 border border-white/[0.08] divide-y divide-white/[0.06]">
             {filteredLicenses.map((entry) => {
               const isActive = new Date(entry.expiresAt).getTime() > nowMs;
               const verifyUrl = `${apiOrigin}/api/public/licenses/${entry.key}`;

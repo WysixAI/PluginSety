@@ -13,7 +13,7 @@ import {
 
 export const CREATOR_STORAGE_KEY = 'workspace_creator_mc_servers_v1';
 
-function sanitizeSlotData(raw: unknown): SlotItemData {
+export function sanitizeSlotData(raw: unknown): SlotItemData {
   const base = createEmptySlotItem();
   if (typeof raw !== 'object' || raw === null) return base;
   const obj = raw as Record<string, unknown>;

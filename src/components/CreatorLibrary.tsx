@@ -4,7 +4,8 @@
  */
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, Pencil, Plus, Shuffle, Trash2, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { ArrowLeft, Copy, FolderInput, Pencil, Plus, Shuffle, Trash2, X } from 'lucide-react';
 import { loadCreatorServers, saveCreatorServers } from '../data/creatorStorage';
 import {
   SERVER_SYMBOL_LIST,
@@ -13,6 +14,7 @@ import {
   type ServerSymbolId,
 } from '../data/serverSymbols';
 import type { MinecraftServer, ServerSetItem, SlotItemData } from '../types/creator';
+import { AiSetGeneratorPanel } from './AiSetGeneratorPanel';
 import { SetGridEditor } from './SetGridEditor';
 
 type ModalState =
@@ -22,6 +24,7 @@ type ModalState =
   | { kind: 'create-set'; serverId: string }
   | { kind: 'edit-set'; serverId: string; setItem: ServerSetItem }
   | { kind: 'delete-set'; serverId: string; setItem: ServerSetItem }
+  | { kind: 'move-set'; sourceServerId: string; setItem: ServerSetItem }
   | null;
 
 function generateId(): string {
@@ -53,6 +56,7 @@ export function CreatorLibrary() {
   const [modal, setModal] = useState<ModalState>(null);
   const [nameInput, setNameInput] = useState('');
   const [symbolInput, setSymbolInput] = useState<ServerSymbolId>('star');
+  const [targetServerId, setTargetServerId] = useState<string>('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   const selectedServer =
@@ -131,9 +135,96 @@ export function CreatorLibrary() {
     setModal({ kind: 'delete-set', serverId, setItem });
   };
 
+  const openMoveSetModal = (sourceServerId: string, setItem: ServerSetItem) => {
+    const firstTarget = servers.find((server) => server.id !== sourceServerId);
+    setTargetServerId(firstTarget?.id ?? '');
+    setModal({ kind: 'move-set', sourceServerId, setItem });
+  };
+
+  const cloneSetItem = (setItem: ServerSetItem): ServerSetItem => {
+    const nextSlots: Record<number, SlotItemData> = {};
+    for (const [key, slot] of Object.entries(setItem.slots)) {
+      const idx = Number.parseInt(key, 10);
+      if (Number.isNaN(idx)) continue;
+      nextSlots[idx] = {
+        ...slot,
+        enchantments: slot.enchantments.map((ench) => ({ ...ench, id: generateId() })),
+        lore: [...slot.lore],
+        customNbt: slot.customNbt.map((entry) => ({ ...entry, id: generateId() })),
+        ...(slot.head ? { head: { ...slot.head } } : {}),
+      };
+    }
+
+    return {
+      id: generateId(),
+      name: `${setItem.name} (kopia)`.slice(0, 80),
+      symbolId: setItem.symbolId ?? 'layers',
+      createdAt: Date.now(),
+      slots: nextSlots,
+    };
+  };
+
+  const handleDuplicateSet = (serverId: string, setItem: ServerSetItem) => {
+    const cloned = cloneSetItem(setItem);
+    setServers((prev) =>
+      prev.map((server) => {
+        if (server.id !== serverId) return server;
+        const originalIndex = server.sets.findIndex((item) => item.id === setItem.id);
+        const nextSets = [...server.sets];
+        if (originalIndex >= 0) {
+          nextSets.splice(originalIndex + 1, 0, cloned);
+        } else {
+          nextSets.push(cloned);
+        }
+        return { ...server, sets: nextSets };
+      }),
+    );
+  };
+
+  const handleConfirmMoveSet = (event: FormEvent) => {
+    event.preventDefault();
+    if (modal?.kind !== 'move-set' || !targetServerId) return;
+    const { sourceServerId, setItem } = modal;
+    if (sourceServerId === targetServerId) return;
+
+    setServers((prev) =>
+      prev.map((server) => {
+        if (server.id === sourceServerId) {
+          return {
+            ...server,
+            sets: server.sets.filter((item) => item.id !== setItem.id),
+          };
+        }
+        if (server.id === targetServerId) {
+          return {
+            ...server,
+            sets: [...server.sets, setItem],
+          };
+        }
+        return server;
+      }),
+    );
+
+    if (selectedSetId === setItem.id) {
+      setSelectedSetId(null);
+    }
+    closeModal();
+  };
+
+  const handleSetsGenerated = (serverId: string, generatedSets: ServerSetItem[]) => {
+    setServers((prev) =>
+      prev.map((server) =>
+        server.id === serverId
+          ? { ...server, sets: [...server.sets, ...generatedSets] }
+          : server,
+      ),
+    );
+  };
+
   const closeModal = () => {
     setModal(null);
     setNameInput('');
+    setTargetServerId('');
   };
 
   const handleFormSubmit = (event: FormEvent) => {
@@ -249,6 +340,7 @@ export function CreatorLibrary() {
 
   const trimmedName = nameInput.trim();
   const isDeleteModal = modal?.kind === 'delete-server' || modal?.kind === 'delete-set';
+  const isMoveSetModal = modal?.kind === 'move-set';
 
   const modalTitle =
     modal?.kind === 'create-server'
@@ -263,7 +355,9 @@ export function CreatorLibrary() {
               ? 'Edytuj set'
               : modal?.kind === 'delete-set'
                 ? 'Usuń set'
-                : '';
+                : modal?.kind === 'move-set'
+                  ? 'Przenieś set do innego serwera'
+                  : '';
 
   const modalPlaceholder =
     modal?.kind === 'create-server' || modal?.kind === 'edit-server'
@@ -348,21 +442,28 @@ export function CreatorLibrary() {
             </header>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-3 sm:gap-4">
-              {selectedServer.sets.map((setItem) => {
+              {selectedServer.sets.map((setItem, index) => {
                 const SetIcon = getServerSymbolIcon(setItem.symbolId ?? 'layers');
 
                 return (
-                  <article
+                  <motion.article
                     key={setItem.id}
-                    className="group relative aspect-square rounded-xl bg-[#14171F] border border-white/[0.07] hover:border-white/[0.18] hover:bg-[#171B24] transition-colors duration-150"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: 0.22,
+                      delay: Math.min(index * 0.03, 0.24),
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                    className="ui-stroke-card group relative aspect-square rounded-xl bg-[#14171F]/90 border border-white/[0.07] hover:bg-[#171B24]"
                   >
                     <button
                       type="button"
                       onClick={() => setSelectedSetId(setItem.id)}
                       aria-label={`Otwórz set ${setItem.name}`}
-                      className="w-full h-full rounded-xl p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                      className="w-full h-full rounded-xl p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF]"
                     >
-                      <span className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-white/[0.05] text-zinc-200 group-hover:bg-white/[0.08] transition-colors duration-150 shrink-0">
+                      <span className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-white/[0.05] border border-white/[0.06] text-zinc-200 group-hover:bg-[#668CFF]/12 group-hover:border-[#668CFF]/35 group-hover:text-[#8BA8FF] group-hover:scale-105 transition-all duration-200 shrink-0">
                         <SetIcon className="w-6 h-6" strokeWidth={1.75} aria-hidden="true" />
                       </span>
                       <span className="w-full h-11 px-1 flex items-center justify-center">
@@ -372,7 +473,33 @@ export function CreatorLibrary() {
                       </span>
                     </button>
 
-                    <div className="absolute top-2 right-2 z-10 flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity duration-150">
+                    <div className="absolute top-2 right-2 z-10 flex items-center gap-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity duration-150">
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleDuplicateSet(selectedServer.id, setItem);
+                        }}
+                        title="Duplikuj set"
+                        aria-label={`Duplikuj set: ${setItem.name}`}
+                        className="ui-btn-icon inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 bg-[#14171F]/85 md:bg-transparent hover:bg-white/[0.08] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF]"
+                      >
+                        <Copy className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                      </button>
+                      {servers.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openMoveSetModal(selectedServer.id, setItem);
+                          }}
+                          title="Przenieś do innego serwera"
+                          aria-label={`Przenieś set ${setItem.name} do innego serwera`}
+                          className="ui-btn-icon inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 bg-[#14171F]/85 md:bg-transparent hover:bg-white/[0.08] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF]"
+                        >
+                          <FolderInput className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={(event) => {
@@ -381,7 +508,7 @@ export function CreatorLibrary() {
                         }}
                         title="Edytuj nazwę i ikonę"
                         aria-label={`Edytuj nazwę i ikonę setu: ${setItem.name}`}
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 bg-[#14171F]/85 md:bg-transparent hover:bg-white/[0.08] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                        className="ui-btn-icon inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 bg-[#14171F]/85 md:bg-transparent hover:bg-white/[0.08] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF]"
                       >
                         <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                       </button>
@@ -393,12 +520,12 @@ export function CreatorLibrary() {
                         }}
                         title="Usuń set"
                         aria-label={`Usuń set: ${setItem.name}`}
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-red-400 bg-[#14171F]/85 md:bg-transparent hover:bg-red-500/10 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                        className="ui-btn-icon inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-red-400 bg-[#14171F]/85 md:bg-transparent hover:bg-red-500/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
                       >
                         <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                       </button>
                     </div>
-                  </article>
+                  </motion.article>
                 );
               })}
 
@@ -406,9 +533,9 @@ export function CreatorLibrary() {
               <button
                 type="button"
                 onClick={() => openCreateSetModal(selectedServer.id)}
-                className="aspect-square rounded-xl border border-dashed border-white/[0.14] hover:border-white/[0.28] hover:bg-white/[0.03] p-4 sm:p-5 flex flex-col items-center justify-center gap-3 text-zinc-400 hover:text-zinc-100 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                className="ui-stroke-hover group aspect-square rounded-xl border border-dashed border-white/[0.14] hover:bg-[#668CFF]/[0.05] p-4 sm:p-5 flex flex-col items-center justify-center gap-3 text-zinc-400 hover:text-zinc-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF]"
               >
-                <span className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-white/[0.05] shrink-0">
+                <span className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-white/[0.05] group-hover:bg-[#668CFF]/15 group-hover:text-[#8BA8FF] group-hover:scale-105 transition-all duration-200 shrink-0">
                   <Plus className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
                 </span>
                 <span className="w-full h-11 flex items-center justify-center text-sm font-medium whitespace-nowrap">
@@ -416,6 +543,14 @@ export function CreatorLibrary() {
                 </span>
               </button>
             </div>
+
+            {/* AI Set Generator below sets */}
+            <AiSetGeneratorPanel
+              serverName={selectedServer.name}
+              onSetsGenerated={(generatedSets) =>
+                handleSetsGenerated(selectedServer.id, generatedSets)
+              }
+            />
           </div>
         ) : (
           /* Minecraft Server Library */
@@ -434,13 +569,20 @@ export function CreatorLibrary() {
             </header>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-3 sm:gap-4">
-              {servers.map((server) => {
+              {servers.map((server, index) => {
                 const SymbolIcon = getServerSymbolIcon(server.symbolId);
 
                 return (
-                  <article
+                  <motion.article
                     key={server.id}
-                    className="group relative aspect-square rounded-xl bg-[#14171F] border border-white/[0.07] hover:border-white/[0.18] hover:bg-[#171B24] transition-colors duration-150"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: 0.22,
+                      delay: Math.min(index * 0.03, 0.24),
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                    className="ui-stroke-card group relative aspect-square rounded-xl bg-[#14171F]/90 border border-white/[0.07] hover:bg-[#171B24]"
                   >
                     <button
                       type="button"
@@ -449,9 +591,9 @@ export function CreatorLibrary() {
                         setSelectedServerId(server.id);
                       }}
                       aria-label={`Otwórz sety serwera ${server.name}`}
-                      className="w-full h-full rounded-xl p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                      className="w-full h-full rounded-xl p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF]"
                     >
-                      <span className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-white/[0.05] text-zinc-200 group-hover:bg-white/[0.08] transition-colors duration-150 shrink-0">
+                      <span className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-white/[0.05] border border-white/[0.06] text-zinc-200 group-hover:bg-[#668CFF]/12 group-hover:border-[#668CFF]/35 group-hover:text-[#8BA8FF] group-hover:scale-105 transition-all duration-200 shrink-0">
                         <SymbolIcon className="w-6 h-6" strokeWidth={1.75} aria-hidden="true" />
                       </span>
 
@@ -471,7 +613,7 @@ export function CreatorLibrary() {
                         }}
                         title="Edytuj nazwę i ikonę"
                         aria-label={`Edytuj nazwę i ikonę serwera: ${server.name}`}
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 bg-[#14171F]/85 md:bg-transparent hover:bg-white/[0.08] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                        className="ui-btn-icon inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 bg-[#14171F]/85 md:bg-transparent hover:bg-white/[0.08] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF]"
                       >
                         <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                       </button>
@@ -483,12 +625,12 @@ export function CreatorLibrary() {
                         }}
                         title="Usuń serwer"
                         aria-label={`Usuń serwer: ${server.name}`}
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-red-400 bg-[#14171F]/85 md:bg-transparent hover:bg-red-500/10 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                        className="ui-btn-icon inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-red-400 bg-[#14171F]/85 md:bg-transparent hover:bg-red-500/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
                       >
                         <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                       </button>
                     </div>
-                  </article>
+                  </motion.article>
                 );
               })}
 
@@ -496,9 +638,9 @@ export function CreatorLibrary() {
               <button
                 type="button"
                 onClick={openCreateServerModal}
-                className="aspect-square rounded-xl border border-dashed border-white/[0.14] hover:border-white/[0.28] hover:bg-white/[0.03] p-4 sm:p-5 flex flex-col items-center justify-center gap-3 text-zinc-400 hover:text-zinc-100 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                className="ui-stroke-hover group aspect-square rounded-xl border border-dashed border-white/[0.14] hover:bg-[#668CFF]/[0.05] p-4 sm:p-5 flex flex-col items-center justify-center gap-3 text-zinc-400 hover:text-zinc-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF]"
               >
-                <span className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-white/[0.05] shrink-0">
+                <span className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-white/[0.05] group-hover:bg-[#668CFF]/15 group-hover:text-[#8BA8FF] group-hover:scale-105 transition-all duration-200 shrink-0">
                   <Plus className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
                 </span>
                 <span className="w-full h-11 flex items-center justify-center text-sm font-medium whitespace-nowrap">
@@ -511,8 +653,13 @@ export function CreatorLibrary() {
       </div>
 
       {/* Create / Edit / Delete Modal */}
+      <AnimatePresence>
       {modal && (
-        <div
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16 }}
           role="dialog"
           aria-modal="true"
           aria-labelledby="creator-modal-title"
@@ -523,7 +670,11 @@ export function CreatorLibrary() {
             }
           }}
         >
-          <div
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 6 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             className={`w-full rounded-xl bg-[#161A22] border border-white/[0.1] p-5 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto ${
               isDeleteModal ? 'max-w-sm' : 'max-w-md'
             }`}
@@ -580,6 +731,57 @@ export function CreatorLibrary() {
                   </button>
                 </div>
               </div>
+            ) : isMoveSetModal ? (
+              <form onSubmit={handleConfirmMoveSet} className="space-y-5">
+                <p className="text-sm text-zinc-300 leading-relaxed">
+                  Wybierz serwer docelowy dla setu{' '}
+                  <span className="font-bold text-zinc-100">{modal.setItem.name}</span>.
+                </p>
+
+                <div className="space-y-2 max-h-60 overflow-y-auto">
+                  {servers
+                    .filter((server) => server.id !== modal.sourceServerId)
+                    .map((server) => {
+                      const DestIcon = getServerSymbolIcon(server.symbolId);
+                      const isSelected = targetServerId === server.id;
+                      return (
+                        <button
+                          key={server.id}
+                          type="button"
+                          onClick={() => setTargetServerId(server.id)}
+                          className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#668CFF]/15 border-[#668CFF]/60 text-zinc-50'
+                              : 'bg-[#0E1014] border-white/[0.08] text-zinc-300 hover:border-white/[0.2] hover:text-zinc-100'
+                          }`}
+                        >
+                          <DestIcon className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                          <span className="text-sm font-medium truncate flex-1">{server.name}</span>
+                          <span className="text-xs text-zinc-500 tabular-nums shrink-0">
+                            {formatPolishCount(server.sets.length, 'set', 'sety', 'setów')}
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={closeModal}
+                    className="min-h-[40px] px-4 py-2 rounded-lg text-sm font-medium text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.05] whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                  >
+                    Anuluj
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!targetServerId}
+                    className="min-h-[40px] px-4 py-2 rounded-lg text-sm font-medium bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                  >
+                    Przenieś set
+                  </button>
+                </div>
+              </form>
             ) : (
               <form onSubmit={handleFormSubmit} className="space-y-5">
                 <div>
@@ -657,16 +859,17 @@ export function CreatorLibrary() {
                   <button
                     type="submit"
                     disabled={!trimmedName}
-                    className="min-h-[40px] px-4 py-2 rounded-lg text-sm font-medium bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                    className="ui-btn-shimmer min-h-[40px] px-4 py-2 rounded-lg text-sm font-medium bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
                   >
                     {modalSubmitLabel}
                   </button>
                 </div>
               </form>
             )}
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
     </section>
   );
 }

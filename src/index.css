@@ -24,3 +24,241 @@
   image-rendering: crisp-edges;
 }
 
+@keyframes wyx-grid-drift {
+  0% {
+    background-position: 0 0, 0 0, 0 0, 0 0;
+  }
+  100% {
+    background-position: 32px 32px, 32px 32px, 96px 96px, 96px 96px;
+  }
+}
+
+@keyframes wyx-stroke-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes wyx-btn-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-18deg);
+  }
+}
+
+/* Simple animated drafting-grid workspace background */
+.app-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.032) 1px, transparent 1px),
+    linear-gradient(to right, rgba(102, 140, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(102, 140, 255, 0.055) 1px, transparent 1px);
+  background-size: 32px 32px, 32px 32px, 96px 96px, 96px 96px;
+  animation: wyx-grid-drift 28s linear infinite;
+  -webkit-mask-image: radial-gradient(ellipse 90% 85% at 50% 42%, #000 35%, rgba(0, 0, 0, 0.35) 75%, transparent 100%);
+  mask-image: radial-gradient(ellipse 90% 85% at 50% 42%, #000 35%, rgba(0, 0, 0, 0.35) 75%, transparent 100%);
+}
+
+/* Crisp 1px animated UI stroke on interactive cards */
+.ui-stroke-card {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    background-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.ui-stroke-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(
+    130deg,
+    rgba(102, 140, 255, 0) 0%,
+    rgba(102, 140, 255, 0.72) 45%,
+    rgba(180, 200, 255, 0.55) 55%,
+    rgba(102, 140, 255, 0) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  background-size: 220% 220%;
+  background-position: 100% 100%;
+  transition:
+    opacity 240ms ease,
+    background-position 550ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ui-stroke-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(102, 140, 255, 0.4);
+  box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.65);
+}
+
+.ui-stroke-card:hover::before,
+.ui-stroke-card:focus-within::before {
+  opacity: 1;
+  background-position: 0% 0%;
+}
+
+.ui-stroke-card:active {
+  transform: translateY(0px) scale(0.988);
+}
+
+/* Crisp subtle border stroke for larger containers & panels */
+.ui-stroke-panel {
+  position: relative;
+  transition:
+    border-color 240ms ease,
+    background-color 240ms ease;
+}
+
+.ui-stroke-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(
+    120deg,
+    rgba(102, 140, 255, 0) 15%,
+    rgba(102, 140, 255, 0.5) 50%,
+    rgba(102, 140, 255, 0) 85%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 260ms ease;
+  pointer-events: none;
+}
+
+.ui-stroke-panel:hover::before,
+.ui-stroke-panel:focus-within::before {
+  opacity: 1;
+}
+
+/* Crisp 1px hover stroke for Minecraft 27-slot GUI cells */
+.ui-stroke-slot {
+  position: relative;
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.ui-stroke-slot:hover {
+  transform: translateY(-1px);
+  box-shadow: inset 0 0 0 1px rgba(102, 140, 255, 0.42);
+}
+
+.ui-stroke-slot:active {
+  transform: scale(0.96);
+}
+
+/* Subtle light sweep & lift on primary buttons */
+.ui-btn-shimmer {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.ui-btn-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.32),
+    transparent
+  );
+  transform: translateX(-140%) skewX(-18deg);
+  pointer-events: none;
+}
+
+.ui-btn-shimmer:hover:not(:disabled)::after {
+  animation: wyx-btn-sweep 680ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ui-btn-shimmer:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -8px rgba(102, 140, 255, 0.45);
+}
+
+.ui-btn-shimmer:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+}
+
+/* Crisp subtle hover stroke & lift for secondary buttons */
+.ui-stroke-hover {
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    color 180ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ui-stroke-hover:hover:not(:disabled) {
+  border-color: rgba(102, 140, 255, 0.48);
+  transform: translateY(-1px);
+}
+
+.ui-stroke-hover:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+}
+
+/* Snappy micro-pop for icon-only action buttons */
+.ui-btn-icon {
+  transition:
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.ui-btn-icon:hover:not(:disabled) {
+  transform: scale(1.08);
+}
+
+.ui-btn-icon:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-grid-bg {
+    animation: none;
+  }
+  .ui-stroke-card,
+  .ui-stroke-card::before,
+  .ui-stroke-panel::before,
+  .ui-stroke-slot,
+  .ui-btn-shimmer,
+  .ui-btn-shimmer::after,
+  .ui-stroke-hover,
+  .ui-btn-icon {
+    transition: none;
+    animation: none;
+  }
+}
