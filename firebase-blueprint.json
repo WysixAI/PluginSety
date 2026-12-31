@@ -345,6 +345,10 @@
         "durationSec": {
           "type": "number"
         },
+        "previewDataUrl": {
+          "type": "string",
+          "maxLength": 30000
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

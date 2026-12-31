@@ -22,13 +22,17 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { convertWebpBlobToPng } from '../data/assetCompression';
+import {
+  convertWebpBlobToPng,
+  generateWatermarkedPreviewDataUrl,
+} from '../data/assetCompression';
 import { formatBytes, formatDuration, type AssetKind } from '../data/assetLibraryDb';
 import {
   deleteCloudLibraryAsset,
   listLibraryCatalog,
   listUnlockedLibraryPayloads,
   payloadToBlob,
+  saveLibraryCatalogPreview,
   updateCloudLibraryAsset,
   uploadCompressedLibraryAsset,
   type CloudLibraryCatalogItem,
@@ -172,6 +176,38 @@ export function LibraryView() {
       setCatalog(items);
       setBlobsMap(nextBlobs);
       setUrlRevision((r) => r + 1);
+
+      // Owner-only one-time backfill: generate watermarked preview thumbnails for older images
+      if (isOwner) {
+        const missing = items.filter(
+          (item) => item.kind === 'image' && !item.previewDataUrl && nextBlobs.has(item.id),
+        );
+        if (missing.length > 0) {
+          void (async () => {
+            const generated = new Map<string, string>();
+            for (const item of missing) {
+              const sourceBlob = nextBlobs.get(item.id);
+              if (!sourceBlob) continue;
+              const previewUrl = await generateWatermarkedPreviewDataUrl(sourceBlob);
+              if (!previewUrl) continue;
+              try {
+                await saveLibraryCatalogPreview(item.id, previewUrl);
+                generated.set(item.id, previewUrl);
+              } catch {
+                // Non-fatal: continue remaining items
+              }
+            }
+            if (generated.size > 0) {
+              setCatalog((prev) =>
+                prev.map((it) => {
+                  const p = generated.get(it.id);
+                  return p ? { ...it, previewDataUrl: p } : it;
+                }),
+              );
+            }
+          })();
+        }
+      }
     } catch {
       setLoadError('Nie udało się wczytać biblioteki assetów z bazy danych.');
     } finally {
@@ -591,9 +627,21 @@ export function LibraryView() {
                       : 'bg-[#0F1219]/65 border-white/[0.06] cursor-default select-none'
                   }`}
                 >
-                  {/* Diagonal repeating WYX-STUDIO watermark for locked assets */}
+                  {/* Locked preview thumbnail (watermark permanently baked into pixels) behind diagonal WYX-STUDIO */}
+                  {!unlocked && item.kind === 'image' && item.previewDataUrl && (
+                    <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none select-none z-0">
+                      <img
+                        src={item.previewDataUrl}
+                        alt=""
+                        draggable={false}
+                        className="max-h-[62%] max-w-[68%] object-contain opacity-80 select-none pointer-events-none"
+                      />
+                    </div>
+                  )}
+
+                  {/* Diagonal repeating WYX-STUDIO watermark layered over locked assets */}
                   {!unlocked && (
-                    <div aria-hidden="true" className="wyx-watermark-layer z-0">
+                    <div aria-hidden="true" className="wyx-watermark-layer z-[1]">
                       {[0, 1, 2, 3, 4, 5, 6].map((row) => (
                         <div
                           key={row}
@@ -607,8 +655,8 @@ export function LibraryView() {
                     </div>
                   )}
 
-                  {/* Top row: larger readable rank wordmark */}
-                  <div className="relative z-10 flex items-center gap-1 p-2.5">
+                  {/* Top row: larger readable rank wordmark + compact lock icon for locked tiles */}
+                  <div className="relative z-10 flex items-center justify-between gap-1 p-2.5">
                     <RankText
                       role={item.minRole}
                       size="md"
@@ -616,19 +664,26 @@ export function LibraryView() {
                         unlocked ? 'opacity-80 group-hover:opacity-100' : 'opacity-100'
                       }`}
                     />
+                    {!unlocked && (
+                      <span
+                        title={`Wymaga rangi ${item.minRole}`}
+                        className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#0D1017]/80 border border-white/[0.12] text-zinc-300 shrink-0"
+                      >
+                        <Lock className="w-3 h-3" strokeWidth={2} aria-hidden="true" />
+                      </span>
+                    )}
                   </div>
 
                   {/* Center Appearance */}
                   <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none z-[1]">
                     {!unlocked ? (
-                      <div className="flex flex-col items-center gap-2">
-                        <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#0D1017]/80 border border-white/[0.12] backdrop-blur-[2px]">
-                          <Lock className="w-4 h-4 text-zinc-300" strokeWidth={1.75} aria-hidden="true" />
-                        </span>
-                        <span className="text-[11px] font-medium text-zinc-300 bg-[#0D1017]/75 px-2 py-0.5 rounded-md border border-white/[0.08]">
-                          Wymaga {item.minRole}
-                        </span>
-                      </div>
+                      !(item.kind === 'image' && item.previewDataUrl) && (
+                        <div className="flex flex-col items-center gap-2">
+                          <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#0D1017]/80 border border-white/[0.12] backdrop-blur-[2px]">
+                            <Lock className="w-4 h-4 text-zinc-300" strokeWidth={1.75} aria-hidden="true" />
+                          </span>
+                        </div>
+                      )
                     ) : item.kind === 'image' && url ? (
                       <img
                         src={url}

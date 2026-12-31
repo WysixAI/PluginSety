@@ -301,6 +301,7 @@ service cloud.firestore {
           'width',
           'height',
           'durationSec',
+          'previewDataUrl',
           'createdAt',
           'updatedAt',
         ]) &&
@@ -343,6 +344,11 @@ service cloud.firestore {
         data.durationSec is number &&
         data.durationSec >= 0 &&
         data.durationSec <= 36000 &&
+        (!('previewDataUrl' in data) || (
+          data.previewDataUrl is string &&
+          data.previewDataUrl.size() <= 30000 &&
+          (data.previewDataUrl == '' || data.previewDataUrl.matches('^data:image/(webp|png);base64,[A-Za-z0-9+/=]+$'))
+        )) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -611,6 +617,7 @@ service cloud.firestore {
           'tag',
           'pixelated',
           'minRole',
+          'previewDataUrl',
           'updatedAt',
         ]);
       allow delete: if isOwner() && isValidId(assetId);

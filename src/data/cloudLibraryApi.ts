@@ -11,6 +11,7 @@ import {
   limit,
   query,
   serverTimestamp,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -20,6 +21,7 @@ import {
   compressAssetForFirestore,
   convertWebpBlobToPng,
   decodeFirestorePayloadToBlob,
+  generateWatermarkedPreviewDataUrl,
   type PayloadEncoding,
 } from './assetCompression';
 import { detectAssetKind, getFileExtension, type AssetKind } from './assetLibraryDb';
@@ -42,6 +44,7 @@ export interface CloudLibraryCatalogItem {
   width: number;
   height: number;
   durationSec: number;
+  previewDataUrl: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -111,6 +114,7 @@ export async function listLibraryCatalog(): Promise<CloudLibraryCatalogItem[]> {
         width: typeof data.width === 'number' ? data.width : 0,
         height: typeof data.height === 'number' ? data.height : 0,
         durationSec: typeof data.durationSec === 'number' ? data.durationSec : 0,
+        previewDataUrl: typeof data.previewDataUrl === 'string' ? data.previewDataUrl : '',
         createdAt: toIso(data.createdAt),
         updatedAt: toIso(data.updatedAt),
       };
@@ -191,6 +195,8 @@ export async function uploadCompressedLibraryAsset(params: {
   const durationSec = compressed.durationSec ?? 0;
   const pixelated = kind === 'image' && width > 0 && height > 0 && width <= 128 && height <= 128;
   const tag = (params.tag || '').trim().slice(0, 80);
+  const previewDataUrl =
+    kind === 'image' ? await generateWatermarkedPreviewDataUrl(params.file) : '';
 
   const catalogDoc = {
     ownerId: params.ownerId,
@@ -209,6 +215,7 @@ export async function uploadCompressedLibraryAsset(params: {
     width,
     height,
     durationSec,
+    previewDataUrl,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -261,11 +268,28 @@ export async function uploadCompressedLibraryAsset(params: {
       width,
       height,
       durationSec,
+      previewDataUrl,
       createdAt: nowIso,
       updatedAt: nowIso,
     },
     blob,
   };
+}
+
+export async function saveLibraryCatalogPreview(
+  assetId: string,
+  previewDataUrl: string,
+): Promise<void> {
+  if (!previewDataUrl) return;
+  const path = `libraryCatalog/${assetId}`;
+  try {
+    await updateDoc(doc(db, 'libraryCatalog', assetId), {
+      previewDataUrl,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
 }
 
 export async function updateCloudLibraryAsset(
