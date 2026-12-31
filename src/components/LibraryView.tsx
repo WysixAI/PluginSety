@@ -8,9 +8,7 @@ import { motion } from 'motion/react';
 import {
   AlertCircle,
   Download,
-  FileText,
   FolderOpen,
-  Image as ImageIcon,
   Loader2,
   Lock,
   Package,
@@ -21,7 +19,6 @@ import {
   Search,
   Trash2,
   Upload,
-  Volume2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -218,45 +215,46 @@ export function LibraryView() {
       setIsUploading(true);
       setNotice(null);
 
-      const addedItems: CloudLibraryCatalogItem[] = [];
+      const addedResults: Array<{ item: CloudLibraryCatalogItem; blob: Blob }> = [];
       const errors: string[] = [];
 
       for (const file of files) {
         try {
-          const { item, blob } = await uploadCompressedLibraryAsset({
+          const result = await uploadCompressedLibraryAsset({
             ownerId: user.uid,
             file,
             minRole: uploadMinRole,
           });
-          addedItems.push(item);
+          addedResults.push(result);
           setBlobsMap((prev) => {
             const next = new Map(prev);
-            next.set(item.id, blob);
+            next.set(result.item.id, result.blob);
             return next;
           });
-          blobUrlsRef.current.set(item.id, URL.createObjectURL(blob));
+          blobUrlsRef.current.set(result.item.id, URL.createObjectURL(result.blob));
         } catch (err) {
           errors.push(err instanceof Error ? err.message : `Błąd: ${file.name}`);
         }
       }
 
-      if (addedItems.length > 0) {
+      if (addedResults.length > 0) {
+        const addedItems = addedResults.map((r) => r.item);
         setCatalog((prev) => [...addedItems.reverse(), ...prev]);
         setUrlRevision((r) => r + 1);
       }
 
       if (errors.length > 0) {
         setNotice({ type: 'error', text: errors[0] });
-      } else if (addedItems.length === 1) {
-        const it = addedItems[0];
+      } else if (addedResults.length === 1) {
+        const { item: it, blob } = addedResults[0];
         setNotice({
           type: 'ok',
-          text: `Dodano „${it.name}” (${formatBytes(it.sizeBytes)}) · min. ranga: ${it.minRole}`,
+          text: `Dodano „${it.name}” (${formatBytes(blob.size)}) · min. ranga: ${it.minRole}`,
         });
-      } else if (addedItems.length > 1) {
+      } else if (addedResults.length > 1) {
         setNotice({
           type: 'ok',
-          text: `Dodano ${addedItems.length} assetów (min. ranga: ${uploadMinRole}).`,
+          text: `Dodano ${addedResults.length} assetów (min. ranga: ${uploadMinRole}).`,
         });
       }
 
@@ -575,15 +573,14 @@ export function LibraryView() {
               return (
                 <div
                   key={item.id}
-                  tabIndex={0}
-                  className={`group relative aspect-square rounded-xl border transition-all duration-200 overflow-hidden flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF] ${
+                  className={`group relative aspect-square rounded-xl border transition-all duration-200 overflow-hidden flex flex-col justify-between ${
                     unlocked
                       ? 'bg-[#14171F]/35 border-white/[0.07] hover:bg-[#151A26]/95 hover:border-[#668CFF]/55 hover:shadow-[0_0_24px_-6px_rgba(102,140,255,0.45)]'
                       : 'bg-[#111319]/30 border-white/[0.05] cursor-default'
                   }`}
                 >
-                  {/* Top row: subtle rank wordmark at rest, file type icon on hover */}
-                  <div className="relative z-10 flex items-center justify-between gap-1 p-2.5">
+                  {/* Top row: subtle rank wordmark */}
+                  <div className="relative z-10 flex items-center gap-1 p-2.5">
                     <RankText
                       role={item.minRole}
                       size="xs"
@@ -591,16 +588,6 @@ export function LibraryView() {
                         unlocked ? 'opacity-65 group-hover:opacity-100' : 'opacity-90'
                       }`}
                     />
-
-                    <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 inline-flex items-center justify-center w-5 h-5 rounded bg-white/[0.06] border border-white/[0.08] text-zinc-300">
-                      {item.kind === 'image' ? (
-                        <ImageIcon className="w-3 h-3" aria-hidden="true" />
-                      ) : item.kind === 'audio' ? (
-                        <Volume2 className="w-3 h-3" aria-hidden="true" />
-                      ) : (
-                        <FileText className="w-3 h-3" aria-hidden="true" />
-                      )}
-                    </span>
                   </div>
 
                   {/* Center Appearance */}
@@ -664,7 +651,7 @@ export function LibraryView() {
                       {item.name}
                     </div>
 
-                    <div className="max-h-0 opacity-0 group-hover:max-h-20 group-hover:opacity-100 group-focus-within:max-h-20 group-focus-within:opacity-100 overflow-hidden transition-all duration-200">
+                    <div className="max-h-0 opacity-0 group-hover:max-h-20 group-hover:opacity-100 overflow-hidden transition-all duration-200">
                       <div className="pt-0.5 text-[10px] text-zinc-400 tabular-nums truncate">
                         <span className="font-mono uppercase">{displayExt}</span> ·{' '}
                         {formatBytes(displayBytes)}
@@ -677,7 +664,10 @@ export function LibraryView() {
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => triggerDownload(item, url, blob)}
+                              onClick={(e) => {
+                                triggerDownload(item, url, blob);
+                                e.currentTarget.blur();
+                              }}
                               title="Pobierz"
                               aria-label={`Pobierz ${item.name}`}
                               className="inline-flex items-center justify-center w-6 h-6 rounded bg-white/[0.08] hover:bg-[#668CFF] hover:text-zinc-950 text-zinc-200 cursor-pointer transition-colors"
@@ -687,7 +677,10 @@ export function LibraryView() {
                             {isOwner && (
                               <button
                                 type="button"
-                                onClick={() => handleOpenEdit(item)}
+                                onClick={(e) => {
+                                  handleOpenEdit(item);
+                                  e.currentTarget.blur();
+                                }}
                                 title="Edytuj i ranga"
                                 aria-label={`Edytuj ${item.name}`}
                                 className="inline-flex items-center justify-center w-6 h-6 rounded bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 cursor-pointer"
@@ -700,7 +693,10 @@ export function LibraryView() {
                           {isOwner && (
                             <button
                               type="button"
-                              onClick={() => void handleDelete(item)}
+                              onClick={(e) => {
+                                e.currentTarget.blur();
+                                void handleDelete(item);
+                              }}
                               title="Usuń"
                               aria-label={`Usuń ${item.name}`}
                               className="inline-flex items-center justify-center w-6 h-6 rounded bg-white/[0.06] hover:bg-red-500/25 text-zinc-400 hover:text-red-300 cursor-pointer transition-colors"

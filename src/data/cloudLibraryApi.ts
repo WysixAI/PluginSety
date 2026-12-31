@@ -18,6 +18,7 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { getAllowedRolesFor, isValidUserRole, type UserRole } from '../lib/roles';
 import {
   compressAssetForFirestore,
+  convertWebpBlobToPng,
   decodeFirestorePayloadToBlob,
   type PayloadEncoding,
 } from './assetCompression';
@@ -165,11 +166,15 @@ export async function uploadCompressedLibraryAsset(params: {
   const compressed = await compressAssetForFirestore(params.file, kind);
   const assetId = makeAssetId();
 
-  // Always persist PNG extension when an uploaded image is PNG (including WebP converted to PNG)
-  const finalExt =
-    kind === 'image' && compressed.mimeType === 'image/png'
-      ? 'png'
-      : sanitizeExt(params.file.name);
+  // Always persist PNG extension for PNG/WebP uploads (even if stored as WebP fallback to fit Firestore)
+  const isPngOrWebpUpload =
+    kind === 'image' &&
+    (compressed.mimeType === 'image/png' ||
+      compressed.mimeType === 'image/webp' ||
+      params.file.type === 'image/png' ||
+      params.file.type === 'image/webp' ||
+      /\.(png|webp)$/i.test(params.file.name));
+  const finalExt = isPngOrWebpUpload ? 'png' : sanitizeExt(params.file.name);
 
   const displayName = (params.file.name.replace(/\.[^/.]+$/, '').trim() || params.file.name).slice(
     0,
@@ -228,11 +233,14 @@ export async function uploadCompressedLibraryAsset(params: {
   }
 
   const nowIso = new Date().toISOString();
-  const blob = await decodeFirestorePayloadToBlob(
+  let blob = await decodeFirestorePayloadToBlob(
     compressed.data,
     compressed.encoding,
     compressed.mimeType,
   );
+  if (kind === 'image' && finalExt === 'png' && blob.type === 'image/webp') {
+    blob = await convertWebpBlobToPng(blob);
+  }
 
   return {
     item: {

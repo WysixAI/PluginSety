@@ -19,8 +19,18 @@ export interface PreparedPayloadResult {
   durationSec?: number;
 }
 
-// Keep comfortably below Firestore's 1 MiB document size limit
+// Keep comfortably below Firestore's 1 MiB document size limit (and firestore.rules 920k limit)
 export const MAX_FIRESTORE_PAYLOAD_CHARS = 860_000;
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
 
 function base64ToUint8(base64: string): Uint8Array {
   const binary = atob(base64);
@@ -56,16 +66,20 @@ function loadImageElement(blob: Blob): Promise<HTMLImageElement> {
   });
 }
 
-function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+function canvasToBlob(
+  canvas: HTMLCanvasElement,
+  type: string,
+  quality?: number,
+): Promise<Blob | null> {
   return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), 'image/png');
+    canvas.toBlob((blob) => resolve(blob), type, quality);
   });
 }
 
 export async function convertWebpBlobToPng(blob: Blob): Promise<Blob> {
   const img = await loadImageElement(blob);
-  const width = img.naturalWidth || 1;
-  const height = img.naturalHeight || 1;
+  const width = Math.max(1, img.naturalWidth || 1);
+  const height = Math.max(1, img.naturalHeight || 1);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -75,7 +89,7 @@ export async function convertWebpBlobToPng(blob: Blob): Promise<Blob> {
   }
   ctx.clearRect(0, 0, width, height);
   ctx.drawImage(img, 0, 0, width, height);
-  const pngBlob = await canvasToPngBlob(canvas);
+  const pngBlob = await canvasToBlob(canvas, 'image/png');
   if (!pngBlob || pngBlob.size === 0) {
     throw new Error('Nie udało się wygenerować pliku PNG.');
   }
@@ -102,6 +116,20 @@ function probeAudioDuration(blob: Blob): Promise<number | undefined> {
   });
 }
 
+async function gzipBytesIfSupported(bytes: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof CompressionStream === 'undefined') return null;
+  try {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const cs = new CompressionStream('gzip');
+    const stream = new Blob([copy]).stream().pipeThrough(cs);
+    const ab = await new Response(stream).arrayBuffer();
+    return new Uint8Array(ab);
+  } catch {
+    return null;
+  }
+}
+
 async function gunzipBytesIfSupported(bytes: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') {
     throw new Error('Przeglądarka nie obsługuje dekompresji pliku.');
@@ -114,91 +142,210 @@ async function gunzipBytesIfSupported(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(ab);
 }
 
+// High-quality fallback ladder used ONLY when an image exceeds Firestore's ~640 KB document limit
+const OVERSIZED_IMAGE_ATTEMPTS: ReadonlyArray<{ maxDim: number; quality: number }> = [
+  { maxDim: 1600, quality: 0.92 },
+  { maxDim: 1280, quality: 0.9 },
+  { maxDim: 1024, quality: 0.88 },
+  { maxDim: 1024, quality: 0.8 },
+  { maxDim: 800, quality: 0.82 },
+  { maxDim: 768, quality: 0.74 },
+  { maxDim: 640, quality: 0.7 },
+  { maxDim: 512, quality: 0.65 },
+  { maxDim: 384, quality: 0.58 },
+  { maxDim: 256, quality: 0.52 },
+];
+
 export async function compressAssetForFirestore(
   file: File,
   kind: AssetKind,
 ): Promise<PreparedPayloadResult> {
+  const safeOriginalSize = Math.min(file.size, 50_000_000);
+
   if (kind === 'image') {
     const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
     if (isSvg) {
       const dataUrl = await readBlobAsDataUrl(file);
-      if (dataUrl.length > MAX_FIRESTORE_PAYLOAD_CHARS) {
-        throw new Error(`Plik „${file.name}” jest za duży dla bazy Firestore (max ~640 KB).`);
+      if (dataUrl.length <= MAX_FIRESTORE_PAYLOAD_CHARS) {
+        return {
+          encoding: 'dataurl',
+          mimeType: 'image/svg+xml',
+          data: dataUrl,
+          originalSizeBytes: safeOriginalSize,
+          sizeBytes: file.size,
+          compressed: false,
+        };
       }
-      return {
-        encoding: 'dataurl',
-        mimeType: 'image/svg+xml',
-        data: dataUrl,
-        originalSizeBytes: file.size,
-        sizeBytes: file.size,
-        compressed: false,
-      };
+
+      // Only optimize SVG when the raw file exceeds Firestore's limit
+      const rawSvg = await file.text();
+      const minified = rawSvg
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+      const svgBytes = new TextEncoder().encode(minified);
+      const minDataUrl = `data:image/svg+xml;base64,${uint8ToBase64(svgBytes)}`;
+      if (minDataUrl.length <= MAX_FIRESTORE_PAYLOAD_CHARS) {
+        return {
+          encoding: 'dataurl',
+          mimeType: 'image/svg+xml',
+          data: minDataUrl,
+          originalSizeBytes: safeOriginalSize,
+          sizeBytes: svgBytes.byteLength,
+          compressed: true,
+        };
+      }
+
+      const gzipped = await gzipBytesIfSupported(svgBytes);
+      if (gzipped) {
+        const b64 = uint8ToBase64(gzipped);
+        if (b64.length <= MAX_FIRESTORE_PAYLOAD_CHARS) {
+          return {
+            encoding: 'gzip-b64',
+            mimeType: 'image/svg+xml',
+            data: b64,
+            originalSizeBytes: safeOriginalSize,
+            sizeBytes: gzipped.byteLength,
+            compressed: true,
+          };
+        }
+      }
+
+      throw new Error(`Plik SVG „${file.name}” jest za duży dla bazy Firestore (max ~640 KB).`);
     }
 
     const isWebp = file.type === 'image/webp' || /\.webp$/i.test(file.name);
     const isPng = file.type === 'image/png' || /\.png$/i.test(file.name);
+    const isJpeg =
+      file.type === 'image/jpeg' ||
+      file.type === 'image/jpg' ||
+      /\.(jpe?g)$/i.test(file.name);
 
     const img = await loadImageElement(file);
     const naturalW = img.naturalWidth || 0;
     const naturalH = img.naturalHeight || 0;
 
-    // Keep PNG originals untouched; convert WebP uploads to PNG so users always download .png
-    let targetBlob: Blob = file;
-    let mimeType = file.type || (isPng ? 'image/png' : 'application/octet-stream');
-
-    if (isWebp) {
+    // 1. Keep PNG (and other non-WebP images) completely untouched if they already fit
+    if (!isWebp) {
+      const directDataUrl = await readBlobAsDataUrl(file);
+      if (directDataUrl.length <= MAX_FIRESTORE_PAYLOAD_CHARS) {
+        return {
+          encoding: 'dataurl',
+          mimeType: file.type || (isPng ? 'image/png' : 'application/octet-stream'),
+          data: directDataUrl,
+          originalSizeBytes: safeOriginalSize,
+          sizeBytes: file.size,
+          compressed: false,
+          width: naturalW,
+          height: naturalH,
+        };
+      }
+    } else {
+      // For WebP uploads, try storing directly as PNG first if it fits
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, naturalW);
       canvas.height = Math.max(1, naturalH);
       const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        throw new Error('Nie udało się przekonwertować obrazu WebP na PNG.');
+      if (ctx) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const pngBlob = await canvasToBlob(canvas, 'image/png');
+        if (pngBlob && pngBlob.size > 0) {
+          const pngDataUrl = await readBlobAsDataUrl(pngBlob);
+          if (pngDataUrl.length <= MAX_FIRESTORE_PAYLOAD_CHARS) {
+            return {
+              encoding: 'dataurl',
+              mimeType: 'image/png',
+              data: pngDataUrl,
+              originalSizeBytes: pngBlob.size,
+              sizeBytes: pngBlob.size,
+              compressed: false,
+              width: naturalW,
+              height: naturalH,
+            };
+          }
+        }
       }
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const pngBlob = await canvasToPngBlob(canvas);
-      if (!pngBlob || pngBlob.size === 0) {
-        throw new Error('Nie udało się wygenerować pliku PNG.');
-      }
-      targetBlob = pngBlob;
-      mimeType = 'image/png';
-    } else if (isPng) {
-      mimeType = 'image/png';
     }
 
-    const dataUrl = await readBlobAsDataUrl(targetBlob);
-    if (dataUrl.length > MAX_FIRESTORE_PAYLOAD_CHARS) {
-      throw new Error(`Obraz „${file.name}” jest za duży dla bazy Firestore (max ~640 KB).`);
+    // 2. Fallback ONLY when the image exceeds Firestore's ~640 KB limit:
+    //    preserve alpha transparency with high-quality WebP (or JPEG for JPEG uploads).
+    //    On download/display, PNG & WebP uploads are automatically served back as .png.
+    const fallbackMime = isJpeg ? 'image/jpeg' : 'image/webp';
+    const maxDimBase = Math.max(1, naturalW, naturalH);
+
+    for (const attempt of OVERSIZED_IMAGE_ATTEMPTS) {
+      const scale = Math.min(1, attempt.maxDim / maxDimBase);
+      const targetW = Math.max(1, Math.round(naturalW * scale));
+      const targetH = Math.max(1, Math.round(naturalH * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) continue;
+
+      ctx.imageSmoothingEnabled = maxDimBase > 128;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.clearRect(0, 0, targetW, targetH);
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      const candidateBlob = await canvasToBlob(canvas, fallbackMime, attempt.quality);
+      if (!candidateBlob || candidateBlob.size === 0) continue;
+
+      const candidateDataUrl = await readBlobAsDataUrl(candidateBlob);
+      if (candidateDataUrl.length <= MAX_FIRESTORE_PAYLOAD_CHARS) {
+        return {
+          encoding: 'dataurl',
+          mimeType: candidateBlob.type || fallbackMime,
+          data: candidateDataUrl,
+          originalSizeBytes: safeOriginalSize,
+          sizeBytes: candidateBlob.size,
+          compressed: true,
+          width: targetW,
+          height: targetH,
+        };
+      }
     }
 
+    throw new Error(
+      `Obraz „${file.name}” nawet po automatycznym zmniejszeniu jest za duży dla bazy Firestore (max ~640 KB).`,
+    );
+  }
+
+  // Audio & other binary/text assets: store exact original bytes if they fit
+  const durationSec = kind === 'audio' ? await probeAudioDuration(file) : undefined;
+  const rawDataUrl = await readBlobAsDataUrl(file);
+  if (rawDataUrl.length <= MAX_FIRESTORE_PAYLOAD_CHARS) {
     return {
       encoding: 'dataurl',
-      mimeType,
-      data: dataUrl,
-      originalSizeBytes: targetBlob.size,
-      sizeBytes: targetBlob.size,
+      mimeType: file.type || (kind === 'audio' ? 'audio/mpeg' : 'application/octet-stream'),
+      data: rawDataUrl,
+      originalSizeBytes: safeOriginalSize,
+      sizeBytes: file.size,
       compressed: false,
-      width: naturalW,
-      height: naturalH,
+      durationSec,
     };
   }
 
-  // Audio & other binary/text assets: keep exact original bytes untouched
-  const durationSec = kind === 'audio' ? await probeAudioDuration(file) : undefined;
-  const rawDataUrl = await readBlobAsDataUrl(file);
-  if (rawDataUrl.length > MAX_FIRESTORE_PAYLOAD_CHARS) {
-    throw new Error(`Plik „${file.name}” jest za duży dla bazy Firestore (max ~640 KB).`);
+  // Only attempt gzip when the raw file exceeds Firestore's limit
+  const rawBuffer = new Uint8Array(await file.arrayBuffer());
+  const gzipped = await gzipBytesIfSupported(rawBuffer);
+  if (gzipped && gzipped.byteLength < rawBuffer.byteLength) {
+    const b64 = uint8ToBase64(gzipped);
+    if (b64.length <= MAX_FIRESTORE_PAYLOAD_CHARS) {
+      return {
+        encoding: 'gzip-b64',
+        mimeType: file.type || (kind === 'audio' ? 'audio/mpeg' : 'application/octet-stream'),
+        data: b64,
+        originalSizeBytes: safeOriginalSize,
+        sizeBytes: gzipped.byteLength,
+        compressed: true,
+        durationSec,
+      };
+    }
   }
 
-  return {
-    encoding: 'dataurl',
-    mimeType: file.type || (kind === 'audio' ? 'audio/mpeg' : 'application/octet-stream'),
-    data: rawDataUrl,
-    originalSizeBytes: file.size,
-    sizeBytes: file.size,
-    compressed: false,
-    durationSec,
-  };
+  throw new Error(`Plik „${file.name}” jest za duży dla bazy Firestore (max ~640 KB).`);
 }
 
 export async function decodeFirestorePayloadToBlob(
