@@ -148,12 +148,26 @@ const OVERSIZED_IMAGE_ATTEMPTS: ReadonlyArray<{ maxDim: number; quality: number 
   { maxDim: 1280, quality: 0.9 },
   { maxDim: 1024, quality: 0.88 },
   { maxDim: 1024, quality: 0.8 },
-  { maxDim: 800, quality: 0.82 },
-  { maxDim: 768, quality: 0.74 },
+  { maxDim: 896, quality: 0.8 },
+  { maxDim: 768, quality: 0.75 },
   { maxDim: 640, quality: 0.7 },
   { maxDim: 512, quality: 0.65 },
   { maxDim: 384, quality: 0.58 },
   { maxDim: 256, quality: 0.52 },
+  { maxDim: 192, quality: 0.48 },
+  { maxDim: 160, quality: 0.44 },
+  { maxDim: 128, quality: 0.4 },
+  { maxDim: 96, quality: 0.36 },
+  { maxDim: 64, quality: 0.32 },
+];
+
+const LAST_RESORT_JPEG_ATTEMPTS: ReadonlyArray<{ maxDim: number; quality: number }> = [
+  { maxDim: 640, quality: 0.7 },
+  { maxDim: 512, quality: 0.6 },
+  { maxDim: 384, quality: 0.52 },
+  { maxDim: 256, quality: 0.45 },
+  { maxDim: 128, quality: 0.38 },
+  { maxDim: 64, quality: 0.3 },
 ];
 
 export async function compressAssetForFirestore(
@@ -304,6 +318,42 @@ export async function compressAssetForFirestore(
           width: targetW,
           height: targetH,
         };
+      }
+    }
+
+    if (fallbackMime !== 'image/jpeg') {
+      for (const attempt of LAST_RESORT_JPEG_ATTEMPTS) {
+        const scale = Math.min(1, attempt.maxDim / maxDimBase);
+        const targetW = Math.max(1, Math.round(naturalW * scale));
+        const targetH = Math.max(1, Math.round(naturalH * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) continue;
+
+        ctx.imageSmoothingEnabled = maxDimBase > 128;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.fillStyle = '#14171F';
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+
+        const candidateBlob = await canvasToBlob(canvas, 'image/jpeg', attempt.quality);
+        if (!candidateBlob || candidateBlob.size === 0) continue;
+
+        const candidateDataUrl = await readBlobAsDataUrl(candidateBlob);
+        if (candidateDataUrl.length <= MAX_FIRESTORE_PAYLOAD_CHARS) {
+          return {
+            encoding: 'dataurl',
+            mimeType: 'image/jpeg',
+            data: candidateDataUrl,
+            originalSizeBytes: safeOriginalSize,
+            sizeBytes: candidateBlob.size,
+            compressed: true,
+            width: targetW,
+            height: targetH,
+          };
+        }
       }
     }
 

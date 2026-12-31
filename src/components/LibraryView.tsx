@@ -59,6 +59,14 @@ function getDownloadExt(item: CloudLibraryCatalogItem, blob?: Blob): string {
   return item.ext;
 }
 
+function isHeavilyShrunk(item: CloudLibraryCatalogItem): boolean {
+  if (item.kind !== 'image' || !item.compressed) return false;
+  if (item.width > 0 && item.height > 0 && Math.max(item.width, item.height) <= 512) {
+    return true;
+  }
+  return item.originalSizeBytes >= 1_500_000 && item.sizeBytes > 0 && item.sizeBytes <= 180_000;
+}
+
 function triggerDownload(item: CloudLibraryCatalogItem, url: string, blob?: Blob): void {
   const a = document.createElement('a');
   a.href = url;
@@ -247,9 +255,12 @@ export function LibraryView() {
         setNotice({ type: 'error', text: errors[0] });
       } else if (addedResults.length === 1) {
         const { item: it, blob } = addedResults[0];
+        const shrunkNote = isHeavilyShrunk(it)
+          ? ' · Ikona jest zmniejszona — po pobraniu wygląda lepiej'
+          : '';
         setNotice({
           type: 'ok',
-          text: `Dodano „${it.name}” (${formatBytes(blob.size)}) · min. ranga: ${it.minRole}`,
+          text: `Dodano „${it.name}” (${formatBytes(blob.size)}) · min. ranga: ${it.minRole}${shrunkNote}`,
         });
       } else if (addedResults.length > 1) {
         setNotice({
@@ -651,13 +662,18 @@ export function LibraryView() {
                       {item.name}
                     </div>
 
-                    <div className="max-h-0 opacity-0 group-hover:max-h-20 group-hover:opacity-100 overflow-hidden transition-all duration-200">
+                    <div className="max-h-0 opacity-0 group-hover:max-h-28 group-hover:opacity-100 overflow-hidden transition-all duration-200">
                       <div className="pt-0.5 text-[10px] text-zinc-400 tabular-nums truncate">
                         <span className="font-mono uppercase">{displayExt}</span> ·{' '}
                         {formatBytes(displayBytes)}
                         {item.width > 0 && item.height > 0 ? ` · ${item.width}×${item.height}` : ''}
                         {item.durationSec > 0 ? ` · ${formatDuration(item.durationSec)}` : ''}
                       </div>
+                      {isHeavilyShrunk(item) && (
+                        <div className="pt-0.5 text-[9.5px] leading-tight text-amber-300/90">
+                          Ikona jest zmniejszona — po pobraniu wygląda lepiej.
+                        </div>
+                      )}
 
                       {unlocked && url && (
                         <div className="pt-2 flex items-center justify-between gap-1">
