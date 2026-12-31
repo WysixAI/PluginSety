@@ -9,6 +9,7 @@ import {
   AlertCircle,
   Download,
   FolderOpen,
+  LayoutGrid,
   Loader2,
   Lock,
   Package,
@@ -41,6 +42,27 @@ import { RankText } from './RankText';
 import { USER_ROLES, hasRequiredRole, type UserRole } from '../lib/roles';
 
 type FilterTab = 'all' | AssetKind;
+type ColumnCount = 5 | 8 | 10;
+
+const COLUMNS_STORAGE_KEY = 'wyx-library-columns-v1';
+const COLUMN_OPTIONS: ReadonlyArray<ColumnCount> = [5, 8, 10];
+
+const GRID_COLUMNS_CLASS: Record<ColumnCount, string> = {
+  5: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5',
+  8: 'grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5',
+  10: 'grid-cols-3 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-2',
+};
+
+function readStoredColumns(): ColumnCount {
+  try {
+    const raw = window.localStorage.getItem(COLUMNS_STORAGE_KEY);
+    if (raw === '8') return 8;
+    if (raw === '10') return 10;
+  } catch {
+    // Ignore storage access errors
+  }
+  return 5;
+}
 
 const FILTER_TABS: ReadonlyArray<{ id: FilterTab; label: string }> = [
   { id: 'all', label: 'Wszystkie' },
@@ -102,6 +124,18 @@ export function LibraryView() {
   const [uploadMinRole, setUploadMinRole] = useState<UserRole>('User');
   const [filter, setFilter] = useState<FilterTab>('all');
   const [search, setSearch] = useState('');
+  const [columns, setColumns] = useState<ColumnCount>(() => readStoredColumns());
+
+  const handleSetColumns = useCallback((next: ColumnCount) => {
+    setColumns(next);
+    try {
+      window.localStorage.setItem(COLUMNS_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+  const isCompact = columns >= 8;
+  const isDense = columns === 10;
 
   const [playingId, setPlayingId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -570,6 +604,42 @@ export function LibraryView() {
               className="w-full min-h-[38px] pl-9 pr-3 py-1.5 rounded-lg bg-[#0E1014] border border-white/[0.08] text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-[#668CFF] transition-colors"
             />
           </div>
+
+          <div
+            role="group"
+            aria-label="Liczba kafelków w rzędzie"
+            title="Liczba kafelków w jednym rzędzie"
+            className="inline-flex items-center p-0.5 rounded-lg bg-[#0E1014] border border-white/[0.08]"
+          >
+            <span className="inline-flex items-center justify-center pl-2 pr-1 text-zinc-500">
+              <LayoutGrid className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+            </span>
+            {COLUMN_OPTIONS.map((count) => {
+              const active = columns === count;
+              return (
+                <button
+                  key={count}
+                  type="button"
+                  onClick={() => handleSetColumns(count)}
+                  aria-pressed={active}
+                  title={`Pokaż ${count} w rzędzie`}
+                  className={`relative min-w-[30px] px-2 py-1.5 rounded-md text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
+                    active ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="library-columns-pill"
+                      transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-md bg-white/[0.1] border border-[#668CFF]/35"
+                    />
+                  )}
+                  <span className="relative z-10">{count}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Frosted Square Tiles Grid */}
@@ -606,7 +676,7 @@ export function LibraryView() {
             Brak assetów pasujących do filtra lub wyszukiwania.
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5">
+          <div className={`grid ${GRID_COLUMNS_CLASS[columns]}`}>
             {filteredItems.map((item) => {
               const unlocked = hasRequiredRole(userRole, item.minRole, isOwner);
               const blob = unlocked ? blobsMap.get(item.id) : undefined;
@@ -656,11 +726,15 @@ export function LibraryView() {
                     </div>
                   )}
 
-                  {/* Top row: larger readable rank wordmark + compact lock icon for locked tiles */}
-                  <div className="relative z-10 flex items-center justify-between gap-1 p-2.5">
+                  {/* Top row: readable rank wordmark + compact lock icon for locked tiles */}
+                  <div
+                    className={`relative z-10 flex items-center justify-between gap-1 ${
+                      isDense ? 'p-1.5' : isCompact ? 'p-2' : 'p-2.5'
+                    }`}
+                  >
                     <RankText
                       role={item.minRole}
-                      size="md"
+                      size={isCompact ? 'xs' : 'md'}
                       className={`transition-opacity duration-200 ${
                         unlocked ? 'opacity-80 group-hover:opacity-100' : 'opacity-100'
                       }`}
@@ -668,15 +742,25 @@ export function LibraryView() {
                     {!unlocked && (
                       <span
                         title={`Wymaga rangi ${item.minRole}`}
-                        className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#0D1017]/80 border border-white/[0.12] text-zinc-300 shrink-0"
+                        className={`inline-flex items-center justify-center rounded-md bg-[#0D1017]/80 border border-white/[0.12] text-zinc-300 shrink-0 ${
+                          isDense ? 'w-4 h-4' : isCompact ? 'w-5 h-5' : 'w-6 h-6'
+                        }`}
                       >
-                        <Lock className="w-3 h-3" strokeWidth={2} aria-hidden="true" />
+                        <Lock
+                          className={isDense ? 'w-2.5 h-2.5' : 'w-3 h-3'}
+                          strokeWidth={2}
+                          aria-hidden="true"
+                        />
                       </span>
                     )}
                   </div>
 
                   {/* Center Appearance */}
-                  <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none z-[1]">
+                  <div
+                    className={`absolute inset-0 flex items-center justify-center pointer-events-none z-[1] ${
+                      isDense ? 'p-3' : isCompact ? 'p-4' : 'p-6'
+                    }`}
+                  >
                     {!unlocked ? null : !url && payloadsLoading ? (
                       <Loader2 className="w-5 h-5 animate-spin text-zinc-500" aria-hidden="true" />
                     ) : item.kind === 'image' && url ? (
@@ -692,22 +776,28 @@ export function LibraryView() {
                         type="button"
                         onClick={() => handleTogglePlay(item)}
                         aria-label={isPlaying ? `Pauza ${item.name}` : `Odtwórz ${item.name}`}
-                        className={`pointer-events-auto wyx-btn-textured inline-flex items-center justify-center w-11 h-11 rounded-full border transition-all duration-200 cursor-pointer ${
+                        className={`pointer-events-auto wyx-btn-textured inline-flex items-center justify-center rounded-full border transition-all duration-200 cursor-pointer ${
+                          isDense ? 'w-8 h-8' : isCompact ? 'w-9 h-9' : 'w-11 h-11'
+                        } ${
                           isPlaying
                             ? 'bg-[#668CFF] border-[#668CFF] text-zinc-950 scale-105 opacity-100 shadow-[0_0_20px_-4px_rgba(102,140,255,0.7)]'
                             : 'bg-white/[0.06] border-white/[0.12] text-zinc-200 opacity-75 group-hover:opacity-100 group-hover:bg-[#668CFF] group-hover:border-[#668CFF] group-hover:text-zinc-950'
                         }`}
                       >
                         {isPlaying ? (
-                          <Pause className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+                          <Pause className={isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'} strokeWidth={2} aria-hidden="true" />
                         ) : (
-                          <Play className="w-4 h-4 ml-0.5" strokeWidth={2} aria-hidden="true" />
+                          <Play
+                            className={`${isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'} ml-0.5`}
+                            strokeWidth={2}
+                            aria-hidden="true"
+                          />
                         )}
                       </button>
                     ) : (
                       <div className="flex flex-col items-center gap-1.5 opacity-65 group-hover:opacity-100 transition-opacity duration-200">
                         <Package
-                          className="w-8 h-8 text-[#8BA8FF]"
+                          className={`${isDense ? 'w-6 h-6' : 'w-8 h-8'} text-[#8BA8FF]`}
                           strokeWidth={1.5}
                           aria-hidden="true"
                         />
@@ -719,11 +809,15 @@ export function LibraryView() {
                   </div>
 
                   {/* Bottom Info & Hover Actions Overlay */}
-                  <div className="relative z-10 p-2.5 bg-gradient-to-t from-[#0D1017]/95 via-[#0D1017]/70 to-transparent transition-all duration-200">
+                  <div
+                    className={`relative z-10 bg-gradient-to-t from-[#0D1017]/95 via-[#0D1017]/70 to-transparent transition-all duration-200 ${
+                      isDense ? 'p-1.5' : isCompact ? 'p-2' : 'p-2.5'
+                    }`}
+                  >
                     <div
-                      className={`text-xs font-semibold truncate transition-colors duration-200 ${
-                        unlocked ? 'text-zinc-300/80 group-hover:text-zinc-50' : 'text-zinc-500'
-                      }`}
+                      className={`font-semibold truncate transition-colors duration-200 ${
+                        isDense ? 'text-[10px]' : isCompact ? 'text-[11px]' : 'text-xs'
+                      } ${unlocked ? 'text-zinc-300/80 group-hover:text-zinc-50' : 'text-zinc-500'}`}
                       title={item.name}
                     >
                       {item.name}
