@@ -104,15 +104,15 @@ export async function generateWatermarkedPreviewDataUrl(source: Blob): Promise<s
     const naturalW = Math.max(1, img.naturalWidth || 1);
     const naturalH = Math.max(1, img.naturalHeight || 1);
     const sizes = [
-      { maxDim: 144, quality: 0.56 },
+      { maxDim: 200, quality: 0.68 },
+      { maxDim: 160, quality: 0.56 },
       { maxDim: 120, quality: 0.46 },
       { maxDim: 96, quality: 0.38 },
     ];
 
     for (const { maxDim, quality } of sizes) {
-      const scale = Math.min(1, maxDim / Math.max(naturalW, naturalH));
-      const w = Math.max(48, Math.round(naturalW * scale));
-      const h = Math.max(48, Math.round(naturalH * scale));
+      const w = maxDim;
+      const h = maxDim;
       const canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
@@ -120,36 +120,36 @@ export async function generateWatermarkedPreviewDataUrl(source: Blob): Promise<s
       if (!ctx) continue;
 
       ctx.imageSmoothingEnabled = Math.max(naturalW, naturalH) > 64;
-      ctx.imageSmoothingQuality = 'medium';
+      ctx.imageSmoothingQuality = 'high';
       ctx.clearRect(0, 0, w, h);
 
-      // Fit image centered with a touch of dim so the watermark stands out crisply
-      const drawScale = Math.min((w * 0.88) / naturalW, (h * 0.88) / naturalH);
+      // Fit image centered cleanly
+      const drawScale = Math.min((w * 0.86) / naturalW, (h * 0.86) / naturalH);
       const dw = Math.max(1, Math.round(naturalW * drawScale));
       const dh = Math.max(1, Math.round(naturalH * drawScale));
       const dx = Math.round((w - dw) / 2);
       const dy = Math.round((h - dh) / 2);
-      ctx.globalAlpha = 0.72;
+      ctx.globalAlpha = 0.82;
       ctx.drawImage(img, dx, dy, dw, dh);
       ctx.globalAlpha = 1;
 
-      // Bake diagonal repeating WYX-STUDIO watermark directly into the preview pixels
+      // Bake diagonal repeating WYX-STUDIO watermark directly into the single preview image
       ctx.save();
       ctx.translate(w / 2, h / 2);
       ctx.rotate(-0.45);
-      const fontSize = Math.max(9, Math.round(Math.min(w, h) * 0.1));
+      const fontSize = Math.max(11, Math.round(Math.min(w, h) * 0.1));
       ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const stepX = fontSize * 7.2;
-      const stepY = fontSize * 2.5;
-      const span = Math.max(w, h) * 1.4;
+      const stepX = fontSize * 7.6;
+      const stepY = fontSize * 2.7;
+      const span = Math.max(w, h) * 1.8;
       for (let y = -span; y <= span; y += stepY) {
         const rowShift = Math.round(Math.abs(y / stepY)) % 2 === 1 ? stepX / 2 : 0;
         for (let x = -span; x <= span; x += stepX) {
-          ctx.fillStyle = 'rgba(10, 12, 16, 0.55)';
+          ctx.fillStyle = 'rgba(10, 12, 16, 0.65)';
           ctx.fillText('WYX-STUDIO', x + rowShift + 1, y + 1);
-          ctx.fillStyle = 'rgba(244, 244, 245, 0.5)';
+          ctx.fillStyle = 'rgba(244, 244, 245, 0.58)';
           ctx.fillText('WYX-STUDIO', x + rowShift, y);
         }
       }

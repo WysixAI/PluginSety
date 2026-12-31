@@ -627,26 +627,29 @@ export function LibraryView() {
                       : 'bg-[#0F1219]/65 border-white/[0.06] cursor-default select-none'
                   }`}
                 >
-                  {/* Locked preview thumbnail (watermark permanently baked into pixels) behind diagonal WYX-STUDIO */}
+                  {/* Single combined watermarked preview image (icon + WYX-STUDIO baked into one image) */}
                   {!unlocked && item.kind === 'image' && item.previewDataUrl && (
-                    <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none select-none z-0">
+                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-0">
                       <img
                         src={item.previewDataUrl}
                         alt=""
                         draggable={false}
-                        className="max-h-[62%] max-w-[68%] object-contain opacity-80 select-none pointer-events-none"
+                        className="w-full h-full object-contain select-none pointer-events-none"
                       />
                     </div>
                   )}
 
-                  {/* Diagonal repeating WYX-STUDIO watermark layered over locked assets */}
-                  {!unlocked && (
+                  {/* Fallback CSS watermark only for locked non-image files or items missing a generated preview */}
+                  {!unlocked && !(item.kind === 'image' && item.previewDataUrl) && (
                     <div aria-hidden="true" className="wyx-watermark-layer z-[1]">
-                      {[0, 1, 2, 3, 4, 5, 6].map((row) => (
+                      {Array.from({ length: 16 }).map((_, row) => (
                         <div
                           key={row}
-                          className={`wyx-watermark-row ${row % 2 === 1 ? 'translate-x-5' : ''}`}
+                          className={`wyx-watermark-row ${row % 2 === 1 ? 'translate-x-7' : ''}`}
                         >
+                          <span>WYX-STUDIO</span>
+                          <span>WYX-STUDIO</span>
+                          <span>WYX-STUDIO</span>
                           <span>WYX-STUDIO</span>
                           <span>WYX-STUDIO</span>
                           <span>WYX-STUDIO</span>
@@ -676,15 +679,7 @@ export function LibraryView() {
 
                   {/* Center Appearance */}
                   <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none z-[1]">
-                    {!unlocked ? (
-                      !(item.kind === 'image' && item.previewDataUrl) && (
-                        <div className="flex flex-col items-center gap-2">
-                          <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#0D1017]/80 border border-white/[0.12] backdrop-blur-[2px]">
-                            <Lock className="w-4 h-4 text-zinc-300" strokeWidth={1.75} aria-hidden="true" />
-                          </span>
-                        </div>
-                      )
-                    ) : item.kind === 'image' && url ? (
+                    {!unlocked ? null : item.kind === 'image' && url ? (
                       <img
                         src={url}
                         alt={item.name}
