@@ -50,11 +50,15 @@ service cloud.firestore {
     }
 
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && (
+        !('email_verified' in request.auth.token) ||
+        request.auth.token.email_verified == true ||
+        request.auth.token.firebase.sign_in_provider == 'google.com'
+      );
     }
 
     function isOwner() {
-      return isVerified() &&
+      return isSignedIn() &&
         request.auth.token.email is string &&
         request.auth.token.email.lower() == 'pdalota56@gmail.com';
     }
@@ -218,7 +222,7 @@ service cloud.firestore {
 
     function canReadAssetRole(minRole) {
       return isOwner() || (
-        isVerified() && (
+        isSignedIn() && (
           minRole == 'User' ||
           (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && (
             (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Plus' && minRole in ['User', 'Plus']) ||
@@ -627,9 +631,12 @@ service cloud.firestore {
     match /libraryAssets/{assetId} {
       allow get: if isValidId(assetId) && canReadAssetRole(existing().minRole);
       allow list: if isOwner() || (
-        isVerified() &&
+        isSignedIn() &&
         (request.query.limit == null || request.query.limit <= 200) &&
-        canReadAssetRole(resource.data.minRole)
+        (
+          resource.data.minRole == 'User' ||
+          canReadAssetRole(resource.data.minRole)
+        )
       );
       allow create: if isOwner() &&
         isValidId(assetId) &&

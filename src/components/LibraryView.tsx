@@ -30,6 +30,7 @@ import {
 import { formatBytes, formatDuration, type AssetKind } from '../data/assetLibraryDb';
 import {
   deleteCloudLibraryAsset,
+  getCloudLibraryPayload,
   listLibraryCatalog,
   listUnlockedLibraryPayloads,
   payloadToBlob,
@@ -179,52 +180,65 @@ export function LibraryView() {
     setLoadError(null);
 
     try {
-      const catalogPromise = listLibraryCatalog();
-      const payloadsPromise = listUnlockedLibraryPayloads(userRole, isOwner);
-
-      const items = await catalogPromise;
+      const items = await listLibraryCatalog();
       setCatalog(items);
       setLoading(false);
 
-      const payloads = await payloadsPromise;
-      const itemsById = new Map(items.map((item) => [item.id, item]));
-      const nextBlobs = new Map<string, Blob>();
-      const entries = Array.from(payloads.entries());
-      await Promise.all(
-        entries.map(async ([id, payload]) => {
-          try {
-            let blob = await payloadToBlob(payload);
-            const meta = itemsById.get(id);
-            if (meta && isWebpAsset(meta, blob)) {
-              blob = await convertWebpBlobToPng(blob);
+      // Fetch unlocked payloads in the background without blocking or breaking catalog rendering
+      try {
+        const payloads = await listUnlockedLibraryPayloads(userRole, isOwner);
+        const itemsById = new Map(items.map((item) => [item.id, item]));
+        const nextBlobs = new Map<string, Blob>();
+        const entries = Array.from(payloads.entries());
+        await Promise.all(
+          entries.map(async ([id, payload]) => {
+            try {
+              let blob = await payloadToBlob(payload);
+              const meta = itemsById.get(id);
+              if (meta && isWebpAsset(meta, blob)) {
+                blob = await convertWebpBlobToPng(blob);
+              }
+              nextBlobs.set(id, blob);
+            } catch {
+              // Skip malformed single item without crashing view
             }
-            nextBlobs.set(id, blob);
-          } catch {
-            // Skip malformed single item without crashing view
-          }
-        }),
-      );
+          }),
+        );
 
-      // Rebuild object URLs cleanly
-      blobUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
-      blobUrlsRef.current.clear();
-      nextBlobs.forEach((blob, id) => {
-        blobUrlsRef.current.set(id, URL.createObjectURL(blob));
-      });
+        // Rebuild object URLs cleanly
+        blobUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+        blobUrlsRef.current.clear();
+        nextBlobs.forEach((blob, id) => {
+          blobUrlsRef.current.set(id, URL.createObjectURL(blob));
+        });
 
-      setBlobsMap(nextBlobs);
-      setPayloadsLoading(false);
-      setUrlRevision((r) => r + 1);
+        setBlobsMap(nextBlobs);
+      } catch (payloadErr) {
+        console.warn('Hurtowe wczytywanie payloadów pominięte (katalog działa):', payloadErr);
+      } finally {
+        setPayloadsLoading(false);
+        setUrlRevision((r) => r + 1);
+      }
 
       // Owner-only one-time backfill: generate watermarked preview thumbnails for older images
       if (isOwner) {
         const missing = items.filter(
-          (item) => item.kind === 'image' && !item.previewDataUrl && nextBlobs.has(item.id),
+          (item) => item.kind === 'image' && !item.previewDataUrl,
         );
         if (missing.length > 0) {
           void (async () => {
             for (const item of missing) {
-              const sourceBlob = nextBlobs.get(item.id);
+              let sourceBlob = blobsMap.get(item.id);
+              if (!sourceBlob) {
+                try {
+                  const payload = await getCloudLibraryPayload(item.id);
+                  if (payload) {
+                    sourceBlob = await payloadToBlob(payload);
+                  }
+                } catch {
+                  continue;
+                }
+              }
               if (!sourceBlob) continue;
               const previewUrl = await generateWatermarkedPreviewDataUrl(sourceBlob);
               if (!previewUrl) continue;
@@ -240,12 +254,13 @@ export function LibraryView() {
           })();
         }
       }
-    } catch {
+    } catch (catalogErr) {
+      console.error('Błąd wczytywania katalogu:', catalogErr);
       setLoadError('Nie udało się wczytać biblioteki assetów z bazy danych.');
       setLoading(false);
       setPayloadsLoading(false);
     }
-  }, [isOwner, roleReady, user, userRole]);
+  }, [blobsMap, isOwner, roleReady, user, userRole]);
 
   useEffect(() => {
     void loadLibrary();
@@ -260,10 +275,35 @@ export function LibraryView() {
   }, []);
 
   const handleTogglePlay = useCallback(
-    (item: CloudLibraryCatalogItem) => {
+    async (item: CloudLibraryCatalogItem) => {
+      let url = getObjectUrl(item.id);
+      if (!url) {
+        try {
+          const payload = await getCloudLibraryPayload(item.id);
+          if (payload) {
+            let blob = await payloadToBlob(payload);
+            if (isWebpAsset(item, blob)) {
+              blob = await convertWebpBlobToPng(blob);
+            }
+            setBlobsMap((prev) => {
+              const next = new Map(prev);
+              next.set(item.id, blob);
+              return next;
+            });
+            url = URL.createObjectURL(blob);
+            blobUrlsRef.current.set(item.id, url);
+            setUrlRevision((r) => r + 1);
+          }
+        } catch {
+          // Handled below
+        }
+      }
+
       const audio = audioRef.current;
-      const url = getObjectUrl(item.id);
-      if (!audio || !url) return;
+      if (!audio || !url) {
+        setNotice({ type: 'error', text: `Nie udało się wczytać dźwięku „${item.name}”.` });
+        return;
+      }
 
       if (playingId === item.id) {
         audio.pause();
@@ -280,6 +320,42 @@ export function LibraryView() {
       });
     },
     [getObjectUrl, playingId],
+  );
+
+  const handleDownload = useCallback(
+    async (item: CloudLibraryCatalogItem) => {
+      let blob = blobsMap.get(item.id);
+      let url = getObjectUrl(item.id);
+
+      if (!blob || !url) {
+        try {
+          const payload = await getCloudLibraryPayload(item.id);
+          if (payload) {
+            let downloadedBlob = await payloadToBlob(payload);
+            if (isWebpAsset(item, downloadedBlob)) {
+              downloadedBlob = await convertWebpBlobToPng(downloadedBlob);
+            }
+            blob = downloadedBlob;
+            setBlobsMap((prev) => {
+              const next = new Map(prev);
+              next.set(item.id, downloadedBlob);
+              return next;
+            });
+            url = URL.createObjectURL(downloadedBlob);
+            blobUrlsRef.current.set(item.id, url);
+            setUrlRevision((r) => r + 1);
+          }
+        } catch {
+          setNotice({ type: 'error', text: 'Brak uprawnień lub błąd podczas pobierania pliku.' });
+          return;
+        }
+      }
+
+      if (url && blob) {
+        triggerDownload(item, url, blob);
+      }
+    },
+    [blobsMap, getObjectUrl],
   );
 
   const handleFilesAdded = useCallback(
@@ -530,9 +606,18 @@ export function LibraryView() {
 
         {/* Notices */}
         {loadError && (
-          <div className="rounded-lg bg-red-500/10 border border-red-500/25 px-3.5 py-2.5 text-xs text-red-300 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{loadError}</span>
+          <div className="rounded-lg bg-red-500/10 border border-red-500/25 px-3.5 py-2.5 text-xs text-red-300 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{loadError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadLibrary()}
+              className="px-2.5 py-1 rounded bg-red-500/20 hover:bg-red-500/30 text-red-200 text-xs font-medium cursor-pointer shrink-0 transition-colors"
+            >
+              Spróbuj ponownie
+            </button>
           </div>
         )}
 
@@ -836,14 +921,14 @@ export function LibraryView() {
                         </div>
                       )}
 
-                      {unlocked && url && (
+                      {unlocked && (
                         <div className="pt-2 flex items-center justify-between gap-1">
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
                               onClick={(e) => {
-                                triggerDownload(item, url, blob);
                                 e.currentTarget.blur();
+                                void handleDownload(item);
                               }}
                               title="Pobierz"
                               aria-label={`Pobierz ${item.name}`}

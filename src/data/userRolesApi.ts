@@ -56,7 +56,8 @@ function safeDisplayName(raw: string | null | undefined, email: string): string 
 
 export async function syncUserAccountOnLogin(user: User): Promise<UserRole> {
   const email = safeEmail(user.email);
-  if (!email || !user.emailVerified) return 'User';
+  const isGoogle = user.providerData?.some((p) => p.providerId === 'google.com');
+  if (!email || (!user.emailVerified && !isGoogle)) return 'User';
 
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);

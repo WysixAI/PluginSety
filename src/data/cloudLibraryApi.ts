@@ -7,6 +7,7 @@ import {
   Timestamp,
   collection,
   doc,
+  getDoc,
   getDocs,
   limit,
   query,
@@ -157,6 +158,27 @@ export async function listUnlockedLibraryPayloads(
     return map;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function getCloudLibraryPayload(
+  assetId: string,
+): Promise<CloudLibraryPayload | null> {
+  const path = `libraryAssets/${assetId}`;
+  try {
+    const snap = await getDoc(doc(db, 'libraryAssets', assetId));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    if (typeof data.data !== 'string') return null;
+    return {
+      id: snap.id,
+      minRole: isValidUserRole(data.minRole) ? data.minRole : 'User',
+      mimeType: typeof data.mimeType === 'string' ? data.mimeType : 'application/octet-stream',
+      encoding: sanitizeEncoding(data.encoding),
+      data: data.data,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
   }
 }
 
