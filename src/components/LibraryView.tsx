@@ -371,7 +371,7 @@ export function LibraryView() {
         if (e.currentTarget === e.target) setIsDragging(false);
       }}
       onDrop={handleDrop}
-      className="relative h-full w-full px-4 py-5 sm:px-6 sm:py-7 lg:px-10 lg:py-8 overflow-y-auto"
+      className="relative min-h-full w-full px-4 py-5 sm:px-6 sm:py-7 lg:px-10 lg:py-8"
     >
       <audio ref={audioRef} onEnded={() => setPlayingId(null)} className="hidden" />
 
@@ -584,31 +584,48 @@ export function LibraryView() {
               return (
                 <div
                   key={item.id}
+                  onContextMenu={!unlocked ? (e) => e.preventDefault() : undefined}
                   className={`group relative aspect-square rounded-xl border transition-all duration-200 overflow-hidden flex flex-col justify-between ${
                     unlocked
                       ? 'bg-[#14171F]/35 border-white/[0.07] hover:bg-[#151A26]/95 hover:border-[#668CFF]/55 hover:shadow-[0_0_24px_-6px_rgba(102,140,255,0.45)]'
-                      : 'bg-[#111319]/30 border-white/[0.05] cursor-default'
+                      : 'bg-[#0F1219]/65 border-white/[0.06] cursor-default select-none'
                   }`}
                 >
-                  {/* Top row: subtle rank wordmark */}
+                  {/* Diagonal repeating WYX-STUDIO watermark for locked assets */}
+                  {!unlocked && (
+                    <div aria-hidden="true" className="wyx-watermark-layer z-0">
+                      {[0, 1, 2, 3, 4, 5, 6].map((row) => (
+                        <div
+                          key={row}
+                          className={`wyx-watermark-row ${row % 2 === 1 ? 'translate-x-5' : ''}`}
+                        >
+                          <span>WYX-STUDIO</span>
+                          <span>WYX-STUDIO</span>
+                          <span>WYX-STUDIO</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Top row: larger readable rank wordmark */}
                   <div className="relative z-10 flex items-center gap-1 p-2.5">
                     <RankText
                       role={item.minRole}
-                      size="xs"
+                      size="md"
                       className={`transition-opacity duration-200 ${
-                        unlocked ? 'opacity-65 group-hover:opacity-100' : 'opacity-90'
+                        unlocked ? 'opacity-80 group-hover:opacity-100' : 'opacity-100'
                       }`}
                     />
                   </div>
 
                   {/* Center Appearance */}
-                  <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none">
+                  <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none z-[1]">
                     {!unlocked ? (
-                      <div className="flex flex-col items-center gap-2 text-zinc-500">
-                        <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/[0.04] border border-white/[0.08]">
-                          <Lock className="w-4 h-4 text-zinc-400" strokeWidth={1.75} aria-hidden="true" />
+                      <div className="flex flex-col items-center gap-2">
+                        <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#0D1017]/80 border border-white/[0.12] backdrop-blur-[2px]">
+                          <Lock className="w-4 h-4 text-zinc-300" strokeWidth={1.75} aria-hidden="true" />
                         </span>
-                        <span className="text-[10px] font-medium text-zinc-500">
+                        <span className="text-[11px] font-medium text-zinc-300 bg-[#0D1017]/75 px-2 py-0.5 rounded-md border border-white/[0.08]">
                           Wymaga {item.minRole}
                         </span>
                       </div>

@@ -92,9 +92,9 @@ export default function App() {
   }, [canAccessActive, activeCategory]);
 
   return (
-    <div className="min-h-screen w-full bg-[#0E1014] text-zinc-100 flex flex-col md:flex-row">
+    <div className="h-screen w-full bg-[#0E1014] text-zinc-100 flex flex-col md:flex-row overflow-hidden">
       {/* Mobile category bar */}
-      <header className="md:hidden relative z-20 flex items-center justify-between gap-2 px-4 py-3 bg-[#12151B]/95 backdrop-blur-sm border-b border-white/[0.06] overflow-x-auto">
+      <header className="md:hidden shrink-0 relative z-20 flex items-center justify-between gap-2 px-4 py-3 bg-[#12151B]/95 backdrop-blur-sm border-b border-white/[0.06] overflow-x-auto">
         <nav aria-label="Kategorie" className="flex items-center gap-1.5">
           {visibleCategories.map((category) => {
             const Icon = category.icon;
@@ -145,7 +145,7 @@ export default function App() {
       </header>
 
       {/* Desktop sidebar */}
-      <aside className="hidden md:flex md:w-60 md:shrink-0 relative z-20 flex-col bg-[#12151B]/95 border-r border-white/[0.06] px-4 py-6">
+      <aside className="hidden md:flex md:w-60 md:h-full md:shrink-0 relative z-20 flex-col bg-[#12151B]/95 border-r border-white/[0.06] px-4 py-6 overflow-y-auto">
         <div className="px-3 mb-3 text-xs font-medium tracking-[0.01em] text-zinc-500">
           Kategorie
         </div>
@@ -237,15 +237,15 @@ export default function App() {
       <main
         aria-label={CATEGORIES.find((c) => c.id === currentCategory)?.label}
         data-category={currentCategory}
-        className="relative flex-1 min-w-0 min-h-0 bg-[#0E1014] overflow-x-hidden"
+        className="relative flex-1 min-w-0 min-h-0 h-full bg-[#0E1014] overflow-hidden"
       >
-        {/* Subtle animated square grid background */}
+        {/* Subtle animated square grid background stays pinned while workspace scrolls */}
         <div
           aria-hidden="true"
-          className="app-grid-bg pointer-events-none fixed md:absolute inset-0 z-0"
+          className="app-grid-bg pointer-events-none absolute inset-0 z-0"
         />
 
-        <div className="relative z-10 h-full w-full">
+        <div className="relative z-10 h-full w-full overflow-y-auto overflow-x-hidden">
           <AnimatePresence mode="wait">
             <motion.div
               key={currentCategory}

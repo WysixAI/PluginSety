@@ -15,8 +15,8 @@ interface RankTextProps {
 
 const SIZE_CLASS: Record<NonNullable<RankTextProps['size']>, string> = {
   xs: 'text-[10.5px]',
-  sm: 'text-[11.5px]',
-  md: 'text-xs',
+  sm: 'text-[12px]',
+  md: 'text-[13.5px]',
 };
 
 const ROLE_CLASS: Record<UserRole, string> = {
