@@ -7,9 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import { motion } from 'motion/react';
 import {
   AlertCircle,
-  Archive,
   Download,
-  Eye,
   FileText,
   FolderOpen,
   Image as ImageIcon,
@@ -27,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { convertWebpBlobToPng } from '../data/assetCompression';
 import { formatBytes, formatDuration, type AssetKind } from '../data/assetLibraryDb';
 import {
   deleteCloudLibraryAsset,
@@ -38,11 +37,7 @@ import {
   type CloudLibraryCatalogItem,
 } from '../data/cloudLibraryApi';
 import { RankText } from './RankText';
-import {
-  USER_ROLES,
-  hasRequiredRole,
-  type UserRole,
-} from '../lib/roles';
+import { USER_ROLES, hasRequiredRole, type UserRole } from '../lib/roles';
 
 type FilterTab = 'all' | AssetKind;
 
@@ -53,29 +48,31 @@ const FILTER_TABS: ReadonlyArray<{ id: FilterTab; label: string }> = [
   { id: 'other', label: 'Inne' },
 ];
 
-const KIND_LABELS: Record<AssetKind, string> = {
-  image: 'Ikona / Obraz',
-  audio: 'Dźwięk',
-  other: 'Plik',
-};
-
-const TEXT_PREVIEW_EXTS = new Set(['txt', 'md', 'json', 'yml', 'yaml', 'mcmeta', 'cfg', 'ini', 'toml']);
-
-function savedPercent(orig: number, stored: number): number | null {
-  if (!orig || !stored || stored >= orig) return null;
-  const pct = Math.round(((orig - stored) / orig) * 100);
-  return pct >= 3 ? pct : null;
+function isWebpAsset(item: CloudLibraryCatalogItem, blob?: Blob): boolean {
+  if (item.kind !== 'image') return false;
+  return (
+    blob?.type === 'image/webp' ||
+    item.mimeType === 'image/webp' ||
+    item.ext.toLowerCase() === 'webp'
+  );
 }
 
-function triggerDownload(item: CloudLibraryCatalogItem, url: string): void {
+function getDownloadExt(item: CloudLibraryCatalogItem, blob?: Blob): string {
+  if (isWebpAsset(item, blob)) return 'png';
+  return item.ext;
+}
+
+function triggerDownload(item: CloudLibraryCatalogItem, url: string, blob?: Blob): void {
   const a = document.createElement('a');
   a.href = url;
+  const ext = getDownloadExt(item, blob);
   const cleanName = item.name
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-zA-Z0-9._-]+/g, '_')
     .replace(/^_+|_+$/g, '');
-  a.download = cleanName ? `${cleanName}.${item.ext}` : item.filename;
+  const fallbackBase = item.filename.replace(/\.[^/.]+$/, '');
+  a.download = cleanName ? `${cleanName}.${ext}` : `${fallbackBase || 'asset'}.${ext}`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -91,7 +88,6 @@ export function LibraryView() {
   const [notice, setNotice] = useState<{ type: 'error' | 'ok'; text: string } | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
 
   const [uploadMinRole, setUploadMinRole] = useState<UserRole>('User');
   const [filter, setFilter] = useState<FilterTab>('all');
@@ -100,16 +96,11 @@ export function LibraryView() {
   const [playingId, setPlayingId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const [previewItem, setPreviewItem] = useState<CloudLibraryCatalogItem | null>(null);
-  const [previewText, setPreviewText] = useState<string | null>(null);
-  const [previewPixelated, setPreviewPixelated] = useState(false);
-
   const [editingItem, setEditingItem] = useState<CloudLibraryCatalogItem | null>(null);
   const [editName, setEditName] = useState('');
   const [editKind, setEditKind] = useState<AssetKind>('image');
   const [editTag, setEditTag] = useState('');
   const [editMinRole, setEditMinRole] = useState<UserRole>('User');
-  const [editPixelated, setEditPixelated] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const blobUrlsRef = useRef<Map<string, string>>(new Map());
@@ -148,12 +139,17 @@ export function LibraryView() {
         listUnlockedLibraryPayloads(userRole, isOwner),
       ]);
 
+      const itemsById = new Map(items.map((item) => [item.id, item]));
       const nextBlobs = new Map<string, Blob>();
       const entries = Array.from(payloads.entries());
       await Promise.all(
         entries.map(async ([id, payload]) => {
           try {
-            const blob = await payloadToBlob(payload);
+            let blob = await payloadToBlob(payload);
+            const meta = itemsById.get(id);
+            if (meta && isWebpAsset(meta, blob)) {
+              blob = await convertWebpBlobToPng(blob);
+            }
             nextBlobs.set(id, blob);
           } catch {
             // Skip malformed single item without crashing view
@@ -181,33 +177,6 @@ export function LibraryView() {
   useEffect(() => {
     void loadLibrary();
   }, [loadLibrary]);
-
-  useEffect(() => {
-    if (!previewItem) {
-      setPreviewText(null);
-      return;
-    }
-    setPreviewPixelated(Boolean(previewItem.pixelated));
-
-    const blob = blobsMap.get(previewItem.id);
-    if (
-      blob &&
-      previewItem.kind === 'other' &&
-      TEXT_PREVIEW_EXTS.has(previewItem.ext.toLowerCase())
-    ) {
-      let active = true;
-      void blob
-        .slice(0, 100 * 1024)
-        .text()
-        .then((txt) => {
-          if (active) setPreviewText(txt);
-        });
-      return () => {
-        active = false;
-      };
-    }
-    setPreviewText(null);
-  }, [blobsMap, previewItem]);
 
   const stopAudio = useCallback(() => {
     if (audioRef.current) {
@@ -280,17 +249,14 @@ export function LibraryView() {
         setNotice({ type: 'error', text: errors[0] });
       } else if (addedItems.length === 1) {
         const it = addedItems[0];
-        const pct = savedPercent(it.originalSizeBytes, it.sizeBytes);
         setNotice({
           type: 'ok',
-          text: pct
-            ? `Dodano „${it.name}” (${formatBytes(it.originalSizeBytes)} → ${formatBytes(it.sizeBytes)}, -${pct}%) · min. ranga: ${it.minRole}`
-            : `Dodano „${it.name}” (${formatBytes(it.sizeBytes)}) · min. ranga: ${it.minRole}`,
+          text: `Dodano „${it.name}” (${formatBytes(it.sizeBytes)}) · min. ranga: ${it.minRole}`,
         });
       } else if (addedItems.length > 1) {
         setNotice({
           type: 'ok',
-          text: `Dodano i skompresowano ${addedItems.length} assetów (min. ranga: ${uploadMinRole}).`,
+          text: `Dodano ${addedItems.length} assetów (min. ranga: ${uploadMinRole}).`,
         });
       }
 
@@ -318,7 +284,6 @@ export function LibraryView() {
     setEditKind(item.kind);
     setEditTag(item.tag);
     setEditMinRole(item.minRole);
-    setEditPixelated(Boolean(item.pixelated));
   };
 
   const handleSaveEdit = async () => {
@@ -327,7 +292,7 @@ export function LibraryView() {
       name: editName.trim(),
       kind: editKind,
       tag: editTag.trim(),
-      pixelated: editPixelated,
+      pixelated: editingItem.pixelated,
       minRole: editMinRole,
     });
     const updated: CloudLibraryCatalogItem = {
@@ -335,12 +300,10 @@ export function LibraryView() {
       name: editName.trim(),
       kind: editKind,
       tag: editTag.trim(),
-      pixelated: editPixelated,
       minRole: editMinRole,
       updatedAt: new Date().toISOString(),
     };
     setCatalog((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
-    if (previewItem?.id === updated.id) setPreviewItem(updated);
     setEditingItem(null);
   };
 
@@ -358,62 +321,16 @@ export function LibraryView() {
       return next;
     });
     setCatalog((prev) => prev.filter((it) => it.id !== item.id));
-    if (previewItem?.id === item.id) setPreviewItem(null);
-  };
-
-  const handleExportZip = async () => {
-    const unlocked = catalog.filter((item) => blobsMap.has(item.id));
-    if (unlocked.length === 0) return;
-    setIsExporting(true);
-    try {
-      const { default: JSZip } = await import('jszip');
-      const zip = new JSZip();
-      const used = new Set<string>();
-      for (const item of unlocked) {
-        const blob = blobsMap.get(item.id);
-        if (!blob) continue;
-        const folder = item.kind === 'image' ? 'ikony' : item.kind === 'audio' ? 'dzwieki' : 'inne';
-        const base =
-          item.name
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .replace(/[^a-zA-Z0-9_-]+/g, '_')
-            .replace(/^_+|_+$/g, '') || 'asset';
-        let entryName = `${folder}/${base}.${item.ext}`;
-        let c = 2;
-        while (used.has(entryName.toLowerCase())) {
-          entryName = `${folder}/${base}_${c}.${item.ext}`;
-          c += 1;
-        }
-        used.add(entryName.toLowerCase());
-        zip.file(entryName, blob);
-      }
-      const out = await zip.generateAsync({ type: 'blob' });
-      const url = URL.createObjectURL(out);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'wyx-library-assets.zip';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1200);
-    } finally {
-      setIsExporting(false);
-    }
   };
 
   const stats = useMemo(() => {
     let images = 0;
     let audio = 0;
-    let storedBytes = 0;
-    let origBytes = 0;
     for (const item of catalog) {
       if (item.kind === 'image') images += 1;
       else if (item.kind === 'audio') audio += 1;
-      storedBytes += item.sizeBytes;
-      origBytes += item.originalSizeBytes || item.sizeBytes;
     }
-    return { total: catalog.length, images, audio, storedBytes, origBytes };
+    return { total: catalog.length, images, audio };
   }, [catalog]);
 
   const filteredItems = useMemo(() => {
@@ -421,17 +338,17 @@ export function LibraryView() {
     return catalog.filter((item) => {
       if (filter !== 'all' && item.kind !== filter) return false;
       if (!q) return true;
+      const displayExt = getDownloadExt(item, blobsMap.get(item.id));
       return (
         item.name.toLowerCase().includes(q) ||
         item.filename.toLowerCase().includes(q) ||
         item.tag.toLowerCase().includes(q) ||
+        displayExt.toLowerCase().includes(q) ||
         item.ext.toLowerCase().includes(q) ||
         item.minRole.toLowerCase().includes(q)
       );
     });
-  }, [catalog, filter, search]);
-
-  const totalSavedPct = savedPercent(stats.origBytes, stats.storedBytes);
+  }, [blobsMap, catalog, filter, search]);
 
   return (
     <section
@@ -469,7 +386,7 @@ export function LibraryView() {
         <div className="pointer-events-none fixed inset-4 z-40 rounded-2xl border-2 border-dashed border-[#668CFF] bg-[#0E1014]/85 backdrop-blur-xs flex flex-col items-center justify-center gap-3">
           <Upload className="w-8 h-8 text-[#8BA8FF]" strokeWidth={1.75} aria-hidden="true" />
           <p className="text-sm font-semibold text-zinc-100">
-            Upuść assety — zostaną automatycznie skompresowane (min. ranga: {uploadMinRole})
+            Upuść assety (min. ranga: {uploadMinRole})
           </p>
         </div>
       )}
@@ -486,21 +403,18 @@ export function LibraryView() {
                 <h1 className="text-xl font-bold tracking-[-0.01em] text-zinc-100">Library</h1>
                 <span className="text-xs text-zinc-500 tabular-nums">
                   {stats.total} assetów · {stats.images} ikon · {stats.audio} dźwięków
-                  {isOwner && stats.storedBytes > 0
-                    ? ` · ${formatBytes(stats.storedBytes)}${totalSavedPct ? ` (-${totalSavedPct}%)` : ''}`
-                    : ''}
                 </span>
               </div>
               <p className="text-xs text-zinc-500 mt-0.5 truncate">
                 {isOwner
-                  ? 'Najedź na kafelek, aby zobaczyć przyciski i dane — ikony oraz audio kompresują się przed zapisem w bazie'
-                  : 'Najedź na kafelek, aby podejrzeć dane i pobrać assety dostępne dla Twojej rangi'}
+                  ? 'Najedź na kafelek, aby zobaczyć rozmiar pliku i przyciski pobierania lub edycji'
+                  : 'Najedź na kafelek, aby zobaczyć rozmiar i pobrać assety dostępne dla Twojej rangi'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
-            {isOwner && (
+          {isOwner && (
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
               <div
                 className="inline-flex items-center gap-1.5 h-9 pl-2.5 pr-1 rounded-lg bg-[#0E1014] border border-white/[0.08]"
                 title="Minimalna ranga wymagana dla nowo dodawanych assetów"
@@ -519,25 +433,7 @@ export function LibraryView() {
                   ))}
                 </select>
               </div>
-            )}
 
-            {catalog.some((i) => blobsMap.has(i.id)) && (
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={() => void handleExportZip()}
-                className="wyx-btn-dark-textured ui-stroke-hover inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-medium text-zinc-200 cursor-pointer disabled:opacity-50"
-              >
-                {isExporting ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Archive className="w-3.5 h-3.5" aria-hidden="true" />
-                )}
-                <span>.zip</span>
-              </button>
-            )}
-
-            {isOwner && (
               <button
                 type="button"
                 disabled={isUploading}
@@ -551,8 +447,8 @@ export function LibraryView() {
                 )}
                 <span>Dodaj asset</span>
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </header>
 
         {/* Notices */}
@@ -583,8 +479,8 @@ export function LibraryView() {
           </div>
         )}
 
-        {/* Filter bar & Search */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {/* Filter bar + Search directly next to it */}
+        <div className="flex flex-wrap items-center gap-2.5">
           <div
             role="tablist"
             aria-label="Filtr kategorii assetów"
@@ -617,7 +513,7 @@ export function LibraryView() {
             })}
           </div>
 
-          <div className="relative w-full sm:w-72">
+          <div className="relative w-full sm:w-64">
             <Search
               className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
               strokeWidth={1.75}
@@ -627,7 +523,7 @@ export function LibraryView() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Szukaj po nazwie, tagu lub randze..."
+              placeholder="Szukaj po nazwie, tagu..."
               className="w-full min-h-[38px] pl-9 pr-3 py-1.5 rounded-lg bg-[#0E1014] border border-white/[0.08] text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-[#668CFF] transition-colors"
             />
           </div>
@@ -652,8 +548,8 @@ export function LibraryView() {
               <div className="space-y-1">
                 <div className="text-sm font-semibold text-zinc-100">Biblioteka jest pusta</div>
                 <p className="text-xs text-zinc-500 max-w-md">
-                  Dodaj ikony, obrazy lub krótkie dźwięki — aplikacja automatycznie je skompresuje
-                  (WebP / gzip) i przypisze wybraną rangę minimalną ({uploadMinRole}).
+                  Dodaj ikony, obrazy lub krótkie dźwięki — pliki PNG i WebP pobierają się jako PNG
+                  (min. ranga: {uploadMinRole}).
                 </p>
               </div>
             </button>
@@ -670,30 +566,23 @@ export function LibraryView() {
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5">
             {filteredItems.map((item) => {
               const unlocked = hasRequiredRole(userRole, item.minRole, isOwner);
+              const blob = unlocked ? blobsMap.get(item.id) : undefined;
               const url = unlocked ? getObjectUrl(item.id) : null;
               const isPlaying = playingId === item.id;
-              const pct = savedPercent(item.originalSizeBytes, item.sizeBytes);
+              const displayExt = getDownloadExt(item, blob);
+              const displayBytes = blob ? blob.size : item.sizeBytes;
 
               return (
                 <div
                   key={item.id}
                   tabIndex={0}
-                  onClick={() => {
-                    if (unlocked && url) setPreviewItem(item);
-                  }}
-                  onKeyDown={(e) => {
-                    if ((e.key === 'Enter' || e.key === ' ') && unlocked && url) {
-                      e.preventDefault();
-                      setPreviewItem(item);
-                    }
-                  }}
                   className={`group relative aspect-square rounded-xl border transition-all duration-200 overflow-hidden flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF] ${
                     unlocked
-                      ? 'bg-[#14171F]/35 border-white/[0.07] hover:bg-[#151A26]/95 hover:border-[#668CFF]/55 hover:shadow-[0_0_24px_-6px_rgba(102,140,255,0.45)] cursor-pointer'
+                      ? 'bg-[#14171F]/35 border-white/[0.07] hover:bg-[#151A26]/95 hover:border-[#668CFF]/55 hover:shadow-[0_0_24px_-6px_rgba(102,140,255,0.45)]'
                       : 'bg-[#111319]/30 border-white/[0.05] cursor-default'
                   }`}
                 >
-                  {/* Top row: subtle rank badge at rest, compression & type revealed on hover */}
+                  {/* Top row: subtle rank wordmark at rest, file type icon on hover */}
                   <div className="relative z-10 flex items-center justify-between gap-1 p-2.5">
                     <RankText
                       role={item.minRole}
@@ -703,22 +592,15 @@ export function LibraryView() {
                       }`}
                     />
 
-                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                      {pct !== null && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-mono text-emerald-300 tabular-nums">
-                          -{pct}%
-                        </span>
+                    <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 inline-flex items-center justify-center w-5 h-5 rounded bg-white/[0.06] border border-white/[0.08] text-zinc-300">
+                      {item.kind === 'image' ? (
+                        <ImageIcon className="w-3 h-3" aria-hidden="true" />
+                      ) : item.kind === 'audio' ? (
+                        <Volume2 className="w-3 h-3" aria-hidden="true" />
+                      ) : (
+                        <FileText className="w-3 h-3" aria-hidden="true" />
                       )}
-                      <span className="inline-flex items-center justify-center w-5 h-5 rounded bg-white/[0.06] border border-white/[0.08] text-zinc-300">
-                        {item.kind === 'image' ? (
-                          <ImageIcon className="w-3 h-3" aria-hidden="true" />
-                        ) : item.kind === 'audio' ? (
-                          <Volume2 className="w-3 h-3" aria-hidden="true" />
-                        ) : (
-                          <FileText className="w-3 h-3" aria-hidden="true" />
-                        )}
-                      </span>
-                    </div>
+                    </span>
                   </div>
 
                   {/* Center Appearance */}
@@ -743,10 +625,7 @@ export function LibraryView() {
                     ) : item.kind === 'audio' && url ? (
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleTogglePlay(item);
-                        }}
+                        onClick={() => handleTogglePlay(item)}
                         aria-label={isPlaying ? `Pauza ${item.name}` : `Odtwórz ${item.name}`}
                         className={`pointer-events-auto wyx-btn-textured inline-flex items-center justify-center w-11 h-11 rounded-full border transition-all duration-200 cursor-pointer ${
                           isPlaying
@@ -768,7 +647,7 @@ export function LibraryView() {
                           aria-hidden="true"
                         />
                         <span className="text-[10px] font-mono uppercase text-zinc-400">
-                          .{item.ext}
+                          .{displayExt}
                         </span>
                       </div>
                     )}
@@ -776,23 +655,19 @@ export function LibraryView() {
 
                   {/* Bottom Info & Hover Actions Overlay */}
                   <div className="relative z-10 p-2.5 bg-gradient-to-t from-[#0D1017]/95 via-[#0D1017]/70 to-transparent transition-all duration-200">
-                    {/* Name stays softly visible at rest, sharp on hover */}
                     <div
                       className={`text-xs font-semibold truncate transition-colors duration-200 ${
-                        unlocked
-                          ? 'text-zinc-300/80 group-hover:text-zinc-50'
-                          : 'text-zinc-500'
+                        unlocked ? 'text-zinc-300/80 group-hover:text-zinc-50' : 'text-zinc-500'
                       }`}
                       title={item.name}
                     >
                       {item.name}
                     </div>
 
-                    {/* Extra details + action buttons revealed smoothly on hover */}
                     <div className="max-h-0 opacity-0 group-hover:max-h-20 group-hover:opacity-100 group-focus-within:max-h-20 group-focus-within:opacity-100 overflow-hidden transition-all duration-200">
                       <div className="pt-0.5 text-[10px] text-zinc-400 tabular-nums truncate">
-                        <span className="font-mono uppercase">{item.ext}</span> ·{' '}
-                        {formatBytes(item.sizeBytes)}
+                        <span className="font-mono uppercase">{displayExt}</span> ·{' '}
+                        {formatBytes(displayBytes)}
                         {item.width > 0 && item.height > 0 ? ` · ${item.width}×${item.height}` : ''}
                         {item.durationSec > 0 ? ` · ${formatDuration(item.durationSec)}` : ''}
                       </div>
@@ -802,22 +677,7 @@ export function LibraryView() {
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPreviewItem(item);
-                              }}
-                              title="Podgląd"
-                              aria-label={`Podgląd ${item.name}`}
-                              className="inline-flex items-center justify-center w-6 h-6 rounded bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 cursor-pointer"
-                            >
-                              <Eye className="w-3 h-3" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                triggerDownload(item, url);
-                              }}
+                              onClick={() => triggerDownload(item, url, blob)}
                               title="Pobierz"
                               aria-label={`Pobierz ${item.name}`}
                               className="inline-flex items-center justify-center w-6 h-6 rounded bg-white/[0.08] hover:bg-[#668CFF] hover:text-zinc-950 text-zinc-200 cursor-pointer transition-colors"
@@ -827,10 +687,7 @@ export function LibraryView() {
                             {isOwner && (
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenEdit(item);
-                                }}
+                                onClick={() => handleOpenEdit(item)}
                                 title="Edytuj i ranga"
                                 aria-label={`Edytuj ${item.name}`}
                                 className="inline-flex items-center justify-center w-6 h-6 rounded bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 cursor-pointer"
@@ -843,10 +700,7 @@ export function LibraryView() {
                           {isOwner && (
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleDelete(item);
-                              }}
+                              onClick={() => void handleDelete(item)}
                               title="Usuń"
                               aria-label={`Usuń ${item.name}`}
                               className="inline-flex items-center justify-center w-6 h-6 rounded bg-white/[0.06] hover:bg-red-500/25 text-zinc-400 hover:text-red-300 cursor-pointer transition-colors"
@@ -864,117 +718,6 @@ export function LibraryView() {
           </div>
         )}
       </div>
-
-      {/* Preview Modal */}
-      {previewItem && getObjectUrl(previewItem.id) && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-[2px]"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setPreviewItem(null);
-          }}
-        >
-          <div className="w-full max-w-2xl max-h-[88vh] rounded-xl bg-[#161A22] border border-white/[0.1] flex flex-col overflow-hidden shadow-2xl">
-            <div className="px-5 py-4 border-b border-white/[0.06] flex items-center justify-between gap-3 shrink-0">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold text-zinc-100 truncate">{previewItem.name}</h2>
-                  <RankText role={previewItem.minRole} size="xs" />
-                </div>
-                <p className="text-xs text-zinc-500 tabular-nums truncate mt-0.5">
-                  {KIND_LABELS[previewItem.kind]} · {previewItem.ext.toUpperCase()} ·{' '}
-                  {formatBytes(previewItem.sizeBytes)}
-                  {previewItem.originalSizeBytes > previewItem.sizeBytes
-                    ? ` (z ${formatBytes(previewItem.originalSizeBytes)})`
-                    : ''}
-                  {previewItem.width > 0 && previewItem.height > 0
-                    ? ` · ${previewItem.width}×${previewItem.height}px`
-                    : ''}
-                  {previewItem.durationSec > 0
-                    ? ` · ${formatDuration(previewItem.durationSec)}`
-                    : ''}
-                  {previewItem.tag ? ` · #${previewItem.tag}` : ''}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {previewItem.kind === 'image' && (
-                  <button
-                    type="button"
-                    onClick={() => setPreviewPixelated((p) => !p)}
-                    className={`h-8 px-2.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
-                      previewPixelated
-                        ? 'bg-[#668CFF]/20 border-[#668CFF]/45 text-zinc-100'
-                        : 'bg-white/[0.05] border-white/[0.1] text-zinc-300 hover:bg-white/[0.1]'
-                    }`}
-                  >
-                    Pixel art
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const url = getObjectUrl(previewItem.id);
-                    if (url) triggerDownload(previewItem, url);
-                  }}
-                  className="wyx-btn-textured inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white text-xs font-semibold cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Pobierz</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewItem(null)}
-                  aria-label="Zamknij podgląd"
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] cursor-pointer"
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            <div className="p-6 bg-[#0E1014] overflow-auto flex-1 flex items-center justify-center">
-              {previewItem.kind === 'image' ? (
-                <img
-                  src={getObjectUrl(previewItem.id) ?? undefined}
-                  alt={previewItem.name}
-                  className={`max-h-[60vh] w-auto object-contain rounded-lg ${
-                    previewPixelated ? 'min-w-[160px] [image-rendering:pixelated]' : ''
-                  }`}
-                />
-              ) : previewItem.kind === 'audio' ? (
-                <div className="w-full max-w-md space-y-4 text-center">
-                  <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#668CFF]/15 border border-[#668CFF]/30 text-[#8BA8FF]">
-                    <Volume2 className="w-6 h-6" strokeWidth={1.75} aria-hidden="true" />
-                  </div>
-                  <div className="text-sm font-semibold text-zinc-100 truncate">
-                    {previewItem.filename}
-                  </div>
-                  <audio
-                    controls
-                    src={getObjectUrl(previewItem.id) ?? undefined}
-                    className="w-full h-10"
-                  />
-                </div>
-              ) : previewText !== null ? (
-                <pre className="w-full max-h-[55vh] overflow-auto text-xs font-mono leading-relaxed text-zinc-200 whitespace-pre-wrap">
-                  {previewText}
-                </pre>
-              ) : (
-                <div className="text-center space-y-2 text-xs text-zinc-400">
-                  <Package
-                    className="w-10 h-10 mx-auto text-[#8BA8FF]/80"
-                    strokeWidth={1.5}
-                    aria-hidden="true"
-                  />
-                  <div className="font-mono text-zinc-200">{previewItem.filename}</div>
-                  <div>Ten typ pliku nie ma podglądu — możesz go pobrać powyżej.</div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Owner Edit Modal */}
       {isOwner && editingItem && (
@@ -1060,18 +803,6 @@ export function LibraryView() {
                   className="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0E1014] border border-white/[0.1] text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-[#668CFF]"
                 />
               </div>
-
-              {editKind === 'image' && (
-                <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer pt-1">
-                  <input
-                    type="checkbox"
-                    checked={editPixelated}
-                    onChange={(e) => setEditPixelated(e.target.checked)}
-                    className="w-4 h-4 rounded accent-[#668CFF] cursor-pointer"
-                  />
-                  <span>Ostre piksele (do ikon 16×16 / pixel art)</span>
-                </label>
-              )}
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-1">

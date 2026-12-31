@@ -267,7 +267,7 @@ export default function App() {
 
                     <div className="space-y-2.5 pt-2">
                       <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-zinc-100">
-                        WYX GUI Studio
+                        WYX Studio
                       </h1>
                       <p className="text-sm text-zinc-400 leading-relaxed max-w-xl">
                         {isOwner
@@ -281,7 +281,7 @@ export default function App() {
                         className={`grid gap-3.5 pt-2 ${
                           isOwner
                             ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6'
-                            : 'grid-cols-1 sm:grid-cols-2 max-w-sm'
+                            : 'grid-cols-1 max-w-md'
                         }`}
                       >
                         {(isOwner
@@ -295,7 +295,7 @@ export default function App() {
                               {
                                 id: 'library' as const,
                                 title: 'Library',
-                                desc: 'Ikony, dźwięki, kompresja i progi rang.',
+                                desc: 'Ikony, dźwięki i progi rang.',
                                 Icon: FolderOpen,
                               },
                               {
@@ -336,7 +336,7 @@ export default function App() {
                             key={id}
                             type="button"
                             onClick={() => setActiveCategory(id)}
-                            className="ui-stroke-card wyx-surface-rays group h-full rounded-xl bg-[#14171F]/90 border border-white/[0.08] p-4 text-left flex flex-col gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF]"
+                            className="ui-stroke-card wyx-surface-rays group w-full h-full rounded-xl bg-[#14171F]/90 border border-white/[0.08] p-4 text-left flex flex-col gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF]"
                           >
                             <div className="flex items-center justify-between gap-2 w-full">
                               <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.06] text-zinc-200 group-hover:text-[#8BA8FF] group-hover:border-[#668CFF]/35 group-hover:bg-[#668CFF]/10 transition-colors">

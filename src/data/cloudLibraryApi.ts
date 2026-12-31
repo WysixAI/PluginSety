@@ -165,17 +165,22 @@ export async function uploadCompressedLibraryAsset(params: {
   const compressed = await compressAssetForFirestore(params.file, kind);
   const assetId = makeAssetId();
 
-  // Reflect actual compressed extension when canvas converted raster image to WebP
+  // Always persist PNG extension when an uploaded image is PNG (including WebP converted to PNG)
   const finalExt =
-    kind === 'image' && compressed.mimeType === 'image/webp'
-      ? 'webp'
+    kind === 'image' && compressed.mimeType === 'image/png'
+      ? 'png'
       : sanitizeExt(params.file.name);
 
   const displayName = (params.file.name.replace(/\.[^/.]+$/, '').trim() || params.file.name).slice(
     0,
     120,
   );
-  const filename = params.file.name.slice(0, 160);
+  const baseFilename = params.file.name.replace(/\.[^/.]+$/, '').trim() || params.file.name;
+  const filename = (
+    kind === 'image' && finalExt === 'png' && /\.webp$/i.test(params.file.name)
+      ? `${baseFilename}.png`
+      : params.file.name
+  ).slice(0, 160);
   const width = compressed.width ?? 0;
   const height = compressed.height ?? 0;
   const durationSec = compressed.durationSec ?? 0;
