@@ -294,7 +294,7 @@ export function AiSetGeneratorPanel({
           <button
             type="submit"
             disabled={isGenerating || prompt.trim().length < 3}
-            className="ui-btn-shimmer inline-flex items-center justify-center gap-2 min-h-[38px] px-4 py-2 rounded-lg bg-[#668CFF] text-zinc-950 hover:bg-[#7A9BFF] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            className="wyx-btn-textured ui-btn-shimmer inline-flex items-center justify-center gap-2 min-h-[38px] px-4 py-2 rounded-lg bg-[#668CFF] text-zinc-950 hover:bg-[#7A9BFF] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isGenerating ? (
               <>

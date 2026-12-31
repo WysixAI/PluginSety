@@ -60,6 +60,8 @@
     linear-gradient(to bottom, rgba(102, 140, 255, 0.055) 1px, transparent 1px);
   background-size: 32px 32px, 32px 32px, 96px 96px, 96px 96px;
   animation: wyx-grid-drift 28s linear infinite;
+  will-change: background-position;
+  transform: translateZ(0);
   -webkit-mask-image: radial-gradient(ellipse 90% 85% at 50% 42%, #000 35%, rgba(0, 0, 0, 0.35) 75%, transparent 100%);
   mask-image: radial-gradient(ellipse 90% 85% at 50% 42%, #000 35%, rgba(0, 0, 0, 0.35) 75%, transparent 100%);
 }
@@ -100,6 +102,7 @@
     opacity 240ms ease,
     background-position 550ms cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
+  will-change: opacity;
   z-index: 2;
 }
 
@@ -119,12 +122,12 @@
   transform: translateY(0px) scale(0.988);
 }
 
-/* Crisp subtle border stroke for larger containers & panels */
+/* Crisp uniform 1px hover border around the entire perimeter of panels */
 .ui-stroke-panel {
   position: relative;
   transition:
-    border-color 240ms ease,
-    background-color 240ms ease;
+    border-color 200ms ease,
+    background-color 200ms ease;
 }
 
 .ui-stroke-panel::before {
@@ -133,20 +136,17 @@
   inset: 0;
   padding: 1px;
   border-radius: inherit;
-  background: linear-gradient(
-    120deg,
-    rgba(102, 140, 255, 0) 15%,
-    rgba(102, 140, 255, 0.5) 50%,
-    rgba(102, 140, 255, 0) 85%
-  );
+  background: rgba(102, 140, 255, 0.45);
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   opacity: 0;
-  transition: opacity 260ms ease;
+  transition: opacity 200ms ease;
   pointer-events: none;
+  will-change: opacity;
+  z-index: 2;
 }
 
 .ui-stroke-panel:hover::before,
@@ -246,9 +246,221 @@
   transform: scale(0.94);
 }
 
+/* Subtle user-supplied diagonal texture utilities (Abstract_25 & Rays) */
+@layer components {
+  .wyx-btn-textured {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  .wyx-btn-textured::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: url("/assets/aistudio/904b9d39-ca7a-449b-b8f6-79abd74ad7b9_Abstract_25_26dfe13b.webp");
+    background-size: 165% auto;
+    background-position: center;
+    opacity: 0.14;
+    mix-blend-mode: overlay;
+    pointer-events: none;
+    z-index: 0;
+    transition: opacity 200ms ease, transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .wyx-btn-textured:hover:not(:disabled)::before {
+    opacity: 0.24;
+    transform: scale(1.06);
+  }
+
+  .wyx-btn-textured > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  .wyx-btn-dark-textured {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  .wyx-btn-dark-textured::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: url("/assets/aistudio/904b9d39-ca7a-449b-b8f6-79abd74ad7b9_Abstract_25_26dfe13b.webp");
+    background-size: 190% auto;
+    background-position: center;
+    opacity: 0.16;
+    mix-blend-mode: screen;
+    pointer-events: none;
+    z-index: 0;
+    transition: opacity 200ms ease, transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .wyx-btn-dark-textured:hover:not(:disabled)::before {
+    opacity: 0.28;
+    transform: scale(1.05);
+  }
+
+  .wyx-btn-dark-textured > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  .wyx-surface-rays {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .wyx-surface-rays::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: url("/assets/aistudio/Rays_1aa9a813.webp");
+    background-size: cover;
+    background-position: top right;
+    opacity: 0.08;
+    mix-blend-mode: screen;
+    pointer-events: none;
+    z-index: 0;
+    transition: opacity 260ms ease;
+  }
+
+  .wyx-surface-rays:hover::after {
+    opacity: 0.14;
+  }
+
+  .wyx-surface-rays > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  .wyx-surface-stripes {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .wyx-surface-stripes::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: url("/assets/aistudio/904b9d39-ca7a-449b-b8f6-79abd74ad7b9_Abstract_25_26dfe13b.webp");
+    background-size: 170% auto;
+    background-position: center;
+    opacity: 0.1;
+    mix-blend-mode: screen;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wyx-surface-stripes > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Borderless shimmering gradient typography for ranks */
+  .wyx-rank-text {
+    display: inline-block;
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', system-ui, sans-serif;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    background-size: 280% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    animation: wyx-rank-shimmer 3.8s linear infinite;
+    will-change: background-position;
+    line-height: 1.1;
+  }
+
+  .wyx-rank-owner {
+    background-image: linear-gradient(
+      110deg,
+      #dc2626 0%,
+      #ef4444 24%,
+      #ffe4e6 42%,
+      #fb7185 54%,
+      #dc2626 74%,
+      #ef4444 100%
+    );
+    animation-duration: 3.1s;
+    filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.38));
+  }
+
+  .wyx-rank-ultra {
+    background-image: linear-gradient(
+      110deg,
+      #d99026 0%,
+      #f5c451 24%,
+      #fff8dc 42%,
+      #f5b041 56%,
+      #d99026 78%,
+      #f5c451 100%
+    );
+    animation-duration: 3.2s;
+    filter: drop-shadow(0 0 8px rgba(245, 180, 65, 0.3));
+  }
+
+  .wyx-rank-pro {
+    background-image: linear-gradient(
+      110deg,
+      #5d85ff 0%,
+      #8ba8ff 26%,
+      #eef3ff 42%,
+      #7c9cff 56%,
+      #5d85ff 78%,
+      #8ba8ff 100%
+    );
+    animation-duration: 3.6s;
+    filter: drop-shadow(0 0 6px rgba(102, 140, 255, 0.25));
+  }
+
+  .wyx-rank-plus {
+    background-image: linear-gradient(
+      110deg,
+      #38bdf8 0%,
+      #7dd3fc 28%,
+      #f0f9ff 44%,
+      #56ccf2 58%,
+      #38bdf8 80%,
+      #7dd3fc 100%
+    );
+    animation-duration: 4s;
+  }
+
+  .wyx-rank-user {
+    background-image: linear-gradient(
+      110deg,
+      #8b92a0 0%,
+      #b5bcc9 28%,
+      #f4f5f7 44%,
+      #9ca3b0 60%,
+      #8b92a0 82%,
+      #b5bcc9 100%
+    );
+    animation-duration: 4.8s;
+  }
+}
+
+@keyframes wyx-rank-shimmer {
+  0% {
+    background-position: 180% 50%;
+  }
+  100% {
+    background-position: -100% 50%;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .app-grid-bg {
     animation: none;
+  }
+  .wyx-rank-text {
+    animation: none;
+    background-position: 40% 50%;
   }
   .ui-stroke-card,
   .ui-stroke-card::before,
@@ -257,7 +469,10 @@
   .ui-btn-shimmer,
   .ui-btn-shimmer::after,
   .ui-stroke-hover,
-  .ui-btn-icon {
+  .ui-btn-icon,
+  .wyx-btn-textured::before,
+  .wyx-btn-dark-textured::before,
+  .wyx-surface-rays::after {
     transition: none;
     animation: none;
   }

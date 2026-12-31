@@ -17,7 +17,12 @@ import {
   sendJson,
   verifyAndBindLicense,
 } from './lib/pluginApi.mjs';
-import { generateSetsWithAi, verifyOwnerBearerToken } from './lib/aiGenerator.mjs';
+import {
+  generateSetsWithAi,
+  getAiProviderStatus,
+  verifyOwnerBearerToken,
+} from './lib/aiGenerator.mjs';
+import { runSkillCreatorStream, type SkillCreatorModelInput } from './lib/skillCreator.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -71,6 +76,83 @@ async function startServer() {
         ok: false,
         error: err instanceof Error ? err.message : 'Internal server error',
       });
+    }
+  });
+
+  // Owner-only AI provider availability (booleans only, never exposes secrets)
+  app.get('/api/ai/status', async (req, res) => {
+    const auth = await verifyOwnerBearerToken(req);
+    if (!auth.ok) {
+      sendJson(res, auth.status, { ok: false, error: auth.error });
+      return;
+    }
+    sendJson(res, 200, { ok: true, providers: getAiProviderStatus() });
+  });
+
+  // Owner-only streaming multi-model Skill Creator endpoint (NDJSON)
+  app.post('/api/ai/create-skill', async (req, res) => {
+    const auth = await verifyOwnerBearerToken(req);
+    if (!auth.ok) {
+      sendJson(res, auth.status, { ok: false, error: auth.error });
+      return;
+    }
+
+    const abortController = new AbortController();
+    req.on('close', () => {
+      if (!res.writableEnded) abortController.abort();
+    });
+
+    res.status(200);
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+
+    const writeEvent = (event: unknown) => {
+      if (!res.writableEnded) {
+        res.write(`${JSON.stringify(event)}\n`);
+      }
+    };
+
+    try {
+      const body = (req.body ?? {}) as {
+        skillName?: unknown;
+        goal?: unknown;
+        urls?: unknown;
+        selectedModels?: unknown;
+      };
+      const urls = Array.isArray(body.urls)
+        ? body.urls.filter((u): u is string => typeof u === 'string')
+        : [];
+      const selectedModels: SkillCreatorModelInput[] = Array.isArray(body.selectedModels)
+        ? body.selectedModels
+            .filter(
+              (m): m is SkillCreatorModelInput =>
+                Boolean(m) &&
+                typeof m === 'object' &&
+                typeof (m as { provider?: unknown }).provider === 'string' &&
+                typeof (m as { model?: unknown }).model === 'string',
+            )
+            .map((m) => ({ provider: m.provider, model: m.model }))
+        : [];
+
+      await runSkillCreatorStream({
+        skillName: typeof body.skillName === 'string' ? body.skillName : '',
+        goal: typeof body.goal === 'string' ? body.goal : '',
+        urls,
+        selectedModels,
+        onEvent: writeEvent,
+        signal: abortController.signal,
+      });
+    } catch (err) {
+      writeEvent({
+        type: 'error',
+        error: err instanceof Error ? err.message : 'Błąd wewnętrzny serwera.',
+      });
+    } finally {
+      if (!res.writableEnded) {
+        res.end();
+      }
     }
   });
 

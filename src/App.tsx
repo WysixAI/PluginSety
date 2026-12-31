@@ -3,54 +3,93 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
+  Blocks,
+  FolderOpen,
   KeyRound,
   LayoutDashboard,
   LogIn,
   LogOut,
+  ShieldCheck,
   SquarePen,
   UploadCloud,
   type LucideIcon,
 } from 'lucide-react';
 import { CloudSignInCard } from './components/CloudSignInCard';
-import { CreatorLibrary } from './components/CreatorLibrary';
-import { LicenceView } from './components/LicenceView';
-import { PublishView } from './components/PublishView';
+import { RankText } from './components/RankText';
 import { useAuth } from './contexts/AuthContext';
 
-type CategoryId = 'dashboard' | 'creator' | 'publish' | 'licence';
+const AdminPanelView = lazy(() =>
+  import('./components/AdminPanelView').then((m) => ({ default: m.AdminPanelView })),
+);
+const CreatorLibrary = lazy(() =>
+  import('./components/CreatorLibrary').then((m) => ({ default: m.CreatorLibrary })),
+);
+const LibraryView = lazy(() =>
+  import('./components/LibraryView').then((m) => ({ default: m.LibraryView })),
+);
+const LicenceView = lazy(() =>
+  import('./components/LicenceView').then((m) => ({ default: m.LicenceView })),
+);
+const PublishView = lazy(() =>
+  import('./components/PublishView').then((m) => ({ default: m.PublishView })),
+);
+const SkillCreatorView = lazy(() =>
+  import('./components/SkillCreatorView').then((m) => ({ default: m.SkillCreatorView })),
+);
+
+type CategoryId =
+  | 'dashboard'
+  | 'creator'
+  | 'library'
+  | 'skill-creator'
+  | 'publish'
+  | 'licence'
+  | 'admin-panel';
 
 interface Category {
   id: CategoryId;
   label: string;
   icon: LucideIcon;
   ownerOnly?: boolean;
+  requiresAuth?: boolean;
 }
 
 const CATEGORIES: Category[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'creator', label: 'Creator', icon: SquarePen, ownerOnly: true },
+  { id: 'library', label: 'Library', icon: FolderOpen, requiresAuth: true },
+  { id: 'skill-creator', label: 'Skill Creator', icon: Blocks, ownerOnly: true },
   { id: 'publish', label: 'Publish', icon: UploadCloud, ownerOnly: true },
   { id: 'licence', label: 'Licence', icon: KeyRound, ownerOnly: true },
+  { id: 'admin-panel', label: 'Admin Panel', icon: ShieldCheck, ownerOnly: true },
 ];
 
 export default function App() {
   const [activeCategory, setActiveCategory] = useState<CategoryId>('dashboard');
-  const { user, isOwner, authReady, isSigningIn, authError, signInWithGoogle, signOut } = useAuth();
+  const { user, isOwner, userRole, authReady, isSigningIn, authError, signInWithGoogle, signOut } =
+    useAuth();
 
-  const visibleCategories = isOwner
-    ? CATEGORIES
-    : CATEGORIES.filter((category) => !category.ownerOnly);
-  const currentCategory: CategoryId = isOwner ? activeCategory : 'dashboard';
+  const visibleCategories = useMemo(
+    () =>
+      CATEGORIES.filter((category) => {
+        if (category.ownerOnly) return isOwner;
+        if (category.requiresAuth) return Boolean(user);
+        return true;
+      }),
+    [isOwner, user],
+  );
+  const canAccessActive = visibleCategories.some((c) => c.id === activeCategory);
+  const currentCategory: CategoryId = canAccessActive ? activeCategory : 'dashboard';
 
   useEffect(() => {
-    if (!isOwner && activeCategory !== 'dashboard') {
+    if (!canAccessActive && activeCategory !== 'dashboard') {
       setActiveCategory('dashboard');
     }
-  }, [isOwner, activeCategory]);
+  }, [canAccessActive, activeCategory]);
 
   return (
     <div className="min-h-screen w-full bg-[#0E1014] text-zinc-100 flex flex-col md:flex-row">
@@ -97,7 +136,7 @@ export default function App() {
               onClick={() => void signInWithGoogle()}
               disabled={isSigningIn}
               title="Zaloguj przez Google"
-              className="ui-btn-shimmer inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg bg-white/[0.08] border border-white/[0.08] hover:bg-white/[0.14] text-zinc-100 text-xs font-medium whitespace-nowrap cursor-pointer disabled:opacity-50 shrink-0"
+              className="wyx-btn-dark-textured ui-btn-shimmer inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg bg-white/[0.08] border border-white/[0.08] hover:bg-white/[0.14] text-zinc-100 text-xs font-medium whitespace-nowrap cursor-pointer disabled:opacity-50 shrink-0"
             >
               <LogIn className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               <span>{isSigningIn ? 'Logowanie...' : 'Zaloguj'}</span>
@@ -133,7 +172,7 @@ export default function App() {
                     layoutId="active-sidebar-pill"
                     transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                     aria-hidden="true"
-                    className="absolute inset-0 rounded-lg bg-white/[0.08] border border-[#668CFF]/35"
+                    className="wyx-surface-stripes absolute inset-0 rounded-lg bg-white/[0.08] border border-[#668CFF]/35"
                   />
                 )}
                 <Icon
@@ -162,9 +201,12 @@ export default function App() {
                   >
                     {user.email ?? user.displayName ?? 'Konto'}
                   </span>
-                  <span className="block text-[11px] text-zinc-500">
-                    {isOwner ? 'Owner' : 'Użytkownik'}
-                  </span>
+                  <RankText
+                    role={userRole}
+                    isOwner={isOwner}
+                    size="xs"
+                    className="mt-0.5"
+                  />
                 </div>
                 <button
                   type="button"
@@ -181,7 +223,7 @@ export default function App() {
                 type="button"
                 onClick={() => void signInWithGoogle()}
                 disabled={isSigningIn}
-                className="ui-btn-shimmer w-full flex items-center justify-center gap-2 min-h-[38px] px-3 py-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-medium text-zinc-100 cursor-pointer disabled:opacity-50"
+                className="wyx-btn-dark-textured ui-btn-shimmer w-full flex items-center justify-center gap-2 min-h-[38px] px-3 py-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-medium text-zinc-100 cursor-pointer disabled:opacity-50"
               >
                 <LogIn className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 <span>{isSigningIn ? 'Logowanie...' : 'Zaloguj przez Google'}</span>
@@ -215,53 +257,96 @@ export default function App() {
             >
               {currentCategory === 'dashboard' && (
                 <section aria-label="Dashboard" className="h-full w-full p-6 md:p-8 lg:p-10">
-                  <div className="max-w-3xl space-y-6">
-                    {!user && authError && (
+                  <div className="w-full space-y-6">
+                    {!user && (
                       <CloudSignInCard
-                        title="Logowanie właściciela"
-                        description="Zaloguj się kontem właściciela, aby odblokować zakładki Creator, Publish i Licence."
+                        title={authError ? 'Logowanie przez Google' : 'Zaloguj się przez Google'}
+                        description="Zaloguj się kontem Google, aby uzyskać dostęp do biblioteki assetów (Library)."
                       />
                     )}
 
                     <div className="space-y-2.5 pt-2">
-                      <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-zinc-100">
-                        WYX GUI Studio
-                      </h1>
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-zinc-100">
+                          WYX GUI Studio
+                        </h1>
+                        {user && (
+                          <RankText
+                            role={userRole}
+                            isOwner={isOwner}
+                            prefix={isOwner ? undefined : 'Ranga:'}
+                            size="sm"
+                          />
+                        )}
+                      </div>
                       <p className="text-sm text-zinc-400 leading-relaxed max-w-xl">
-                        Edytor setów GUI do Minecrafta z podglądem slotów, custom główkami,
-                        publikacją API i generatorem AI.
+                        {isOwner
+                          ? 'Edytor setów GUI do Minecrafta z podglądem slotów, biblioteką assetów, publikacją API i panelem rang.'
+                          : 'Twoja biblioteka ikon, obrazów i dźwięków — dostęp odblokowuje się automatycznie zgodnie z Twoją rangą.'}
                       </p>
                     </div>
 
-                    {isOwner && (
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-2">
-                        {(
-                          [
-                            {
-                              id: 'creator' as const,
-                              title: 'Creator',
-                              desc: 'Serwery, sety 27-slotowe, główki i AI Generator.',
-                              Icon: SquarePen,
-                            },
-                            {
-                              id: 'publish' as const,
-                              title: 'Publish',
-                              desc: 'Publikacja setów do API oraz historia zmian.',
-                              Icon: UploadCloud,
-                            },
-                            {
-                              id: 'licence' as const,
-                              title: 'Licence',
-                              desc: 'Zarządzanie kluczami i przypisaniem do serwera.',
-                              Icon: KeyRound,
-                            },
-                          ] as const
+                    {user && (
+                      <div
+                        className={`grid gap-3.5 pt-2 ${
+                          isOwner
+                            ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6'
+                            : 'grid-cols-1 sm:grid-cols-2 max-w-sm'
+                        }`}
+                      >
+                        {(isOwner
+                          ? ([
+                              {
+                                id: 'creator' as const,
+                                title: 'Creator',
+                                desc: 'Serwery, sety 27-slotowe, główki i AI Generator.',
+                                Icon: SquarePen,
+                              },
+                              {
+                                id: 'library' as const,
+                                title: 'Library',
+                                desc: 'Ikony, dźwięki, kompresja i progi rang.',
+                                Icon: FolderOpen,
+                              },
+                              {
+                                id: 'skill-creator' as const,
+                                title: 'Skill Creator',
+                                desc: 'Łączenie linków przez wiele modeli oraz biblioteka skilli.',
+                                Icon: Blocks,
+                              },
+                              {
+                                id: 'publish' as const,
+                                title: 'Publish',
+                                desc: 'Publikacja setów do API oraz historia zmian.',
+                                Icon: UploadCloud,
+                              },
+                              {
+                                id: 'licence' as const,
+                                title: 'Licence',
+                                desc: 'Zarządzanie kluczami i przypisaniem do serwera.',
+                                Icon: KeyRound,
+                              },
+                              {
+                                id: 'admin-panel' as const,
+                                title: 'Admin Panel',
+                                desc: 'Konta Google i nadawanie rang User / Plus / Pro / Ultra.',
+                                Icon: ShieldCheck,
+                              },
+                            ] as const)
+                          : ([
+                              {
+                                id: 'library' as const,
+                                title: 'Library',
+                                desc: 'Przeglądaj i pobieraj ikony oraz dźwięki dla swojej rangi.',
+                                Icon: FolderOpen,
+                              },
+                            ] as const)
                         ).map(({ id, title, desc, Icon }) => (
                           <button
                             key={id}
                             type="button"
                             onClick={() => setActiveCategory(id)}
-                            className="ui-stroke-card group rounded-xl bg-[#14171F]/90 border border-white/[0.08] p-4 text-left flex flex-col gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF]"
+                            className="ui-stroke-card wyx-surface-rays group h-full rounded-xl bg-[#14171F]/90 border border-white/[0.08] p-4 text-left flex flex-col gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF]"
                           >
                             <div className="flex items-center justify-between gap-2 w-full">
                               <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.06] text-zinc-200 group-hover:text-[#8BA8FF] group-hover:border-[#668CFF]/35 group-hover:bg-[#668CFF]/10 transition-colors">
@@ -284,11 +369,22 @@ export default function App() {
                   </div>
                 </section>
               )}
-              {isOwner && currentCategory === 'creator' && <CreatorLibrary />}
-              {isOwner && currentCategory === 'publish' && (
-                <PublishView onOpenCreator={() => setActiveCategory('creator')} />
+              {user && currentCategory !== 'dashboard' && (
+                <Suspense
+                  fallback={
+                    <div className="p-6 md:p-8 text-xs text-zinc-500">Ładowanie widoku...</div>
+                  }
+                >
+                  {isOwner && currentCategory === 'creator' && <CreatorLibrary />}
+                  {currentCategory === 'library' && <LibraryView />}
+                  {isOwner && currentCategory === 'skill-creator' && <SkillCreatorView />}
+                  {isOwner && currentCategory === 'publish' && (
+                    <PublishView onOpenCreator={() => setActiveCategory('creator')} />
+                  )}
+                  {isOwner && currentCategory === 'licence' && <LicenceView />}
+                  {isOwner && currentCategory === 'admin-panel' && <AdminPanelView />}
+                </Suspense>
               )}
-              {isOwner && currentCategory === 'licence' && <LicenceView />}
             </motion.div>
           </AnimatePresence>
         </div>

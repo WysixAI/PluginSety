@@ -212,6 +212,172 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidRole(role) {
+      return role is string && role in ['User', 'Plus', 'Pro', 'Ultra'];
+    }
+
+    function canReadAssetRole(minRole) {
+      return isOwner() || (
+        isVerified() && (
+          minRole == 'User' ||
+          (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && (
+            (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Plus' && minRole in ['User', 'Plus']) ||
+            (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Pro' && minRole in ['User', 'Plus', 'Pro']) ||
+            (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Ultra' && minRole in ['User', 'Plus', 'Pro', 'Ultra'])
+          ))
+        )
+      );
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'role',
+          'createdAt',
+          'lastLoginAt',
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'role',
+          'createdAt',
+          'lastLoginAt',
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 160 &&
+        data.displayName is string &&
+        data.displayName.size() <= 120 &&
+        data.photoURL is string &&
+        data.photoURL.size() <= 400 &&
+        (data.photoURL == '' || data.photoURL.matches('^https://.*$')) &&
+        isValidRole(data.role) &&
+        data.createdAt is timestamp &&
+        data.lastLoginAt is timestamp;
+    }
+
+    function isValidLibraryCatalogItem(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'filename',
+          'kind',
+          'ext',
+          'mimeType',
+          'sizeBytes',
+          'originalSizeBytes',
+          'compressed',
+          'encoding',
+          'minRole',
+          'tag',
+          'pixelated',
+          'width',
+          'height',
+          'durationSec',
+          'createdAt',
+          'updatedAt',
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'filename',
+          'kind',
+          'ext',
+          'mimeType',
+          'sizeBytes',
+          'originalSizeBytes',
+          'compressed',
+          'encoding',
+          'minRole',
+          'tag',
+          'pixelated',
+          'width',
+          'height',
+          'durationSec',
+          'createdAt',
+          'updatedAt',
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 120 &&
+        data.filename is string &&
+        data.filename.size() >= 1 &&
+        data.filename.size() <= 160 &&
+        data.kind is string &&
+        data.kind in ['image', 'audio', 'other'] &&
+        data.ext is string &&
+        data.ext.size() >= 1 &&
+        data.ext.size() <= 12 &&
+        data.ext.matches('^[a-z0-9]+$') &&
+        data.mimeType is string &&
+        data.mimeType.size() >= 1 &&
+        data.mimeType.size() <= 100 &&
+        data.sizeBytes is number &&
+        data.sizeBytes >= 0 &&
+        data.sizeBytes <= 950000 &&
+        data.originalSizeBytes is number &&
+        data.originalSizeBytes >= 0 &&
+        data.originalSizeBytes <= 50000000 &&
+        data.compressed is bool &&
+        data.encoding is string &&
+        data.encoding in ['dataurl', 'gzip-b64', 'raw-text'] &&
+        isValidRole(data.minRole) &&
+        data.tag is string &&
+        data.tag.size() <= 80 &&
+        data.pixelated is bool &&
+        data.width is number &&
+        data.width >= 0 &&
+        data.width <= 16384 &&
+        data.height is number &&
+        data.height >= 0 &&
+        data.height <= 16384 &&
+        data.durationSec is number &&
+        data.durationSec >= 0 &&
+        data.durationSec <= 36000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLibraryAssetPayload(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'minRole',
+          'mimeType',
+          'encoding',
+          'data',
+          'updatedAt',
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'minRole',
+          'mimeType',
+          'encoding',
+          'data',
+          'updatedAt',
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isValidRole(data.minRole) &&
+        data.mimeType is string &&
+        data.mimeType.size() >= 1 &&
+        data.mimeType.size() <= 100 &&
+        data.encoding is string &&
+        data.encoding in ['dataurl', 'gzip-b64', 'raw-text'] &&
+        data.data is string &&
+        data.data.size() >= 1 &&
+        data.data.size() <= 920000 &&
+        data.updatedAt is timestamp;
+    }
+
     function ownsFeed(feedId) {
       return isOwner() &&
         isValidFeedId(feedId) &&
@@ -382,6 +548,94 @@ service cloud.firestore {
       allow delete: if isOwner() &&
         isValidLicenseKey(licenseKey) &&
         existing().ownerId == request.auth.uid;
+    }
+
+    // Synced Google user accounts with owner-managed role (User / Plus / Pro / Ultra)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (
+        isOwner() ||
+        (isSignedIn() && userId == request.auth.uid)
+      );
+      allow list: if isOwner() && (request.query.limit == null || request.query.limit <= 200);
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        userId == request.auth.uid &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().email == request.auth.token.email.lower() &&
+        incoming().role == 'User' &&
+        incoming().createdAt == request.time &&
+        incoming().lastLoginAt == request.time;
+      allow update: if isValidId(userId) && (
+        (
+          isVerified() &&
+          userId == request.auth.uid &&
+          isValidUserAccount(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().email == existing().email &&
+          incoming().role == existing().role &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().lastLoginAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'lastLoginAt'])
+        ) || (
+          isOwner() &&
+          isValidUserAccount(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().email == existing().email &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().lastLoginAt == existing().lastLoginAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['role'])
+        )
+      );
+      allow delete: if isOwner() && isValidId(userId);
+    }
+
+    // Lightweight metadata catalog of Library assets (no binary payload)
+    match /libraryCatalog/{assetId} {
+      allow get: if isSignedIn() && isValidId(assetId);
+      allow list: if isSignedIn() && (request.query.limit == null || request.query.limit <= 200);
+      allow create: if isOwner() &&
+        isValidId(assetId) &&
+        isValidLibraryCatalogItem(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner() &&
+        isValidId(assetId) &&
+        isValidLibraryCatalogItem(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'kind',
+          'tag',
+          'pixelated',
+          'minRole',
+          'updatedAt',
+        ]);
+      allow delete: if isOwner() && isValidId(assetId);
+    }
+
+    // Compressed Library asset payloads strictly gated by user role rank
+    match /libraryAssets/{assetId} {
+      allow get: if isValidId(assetId) && canReadAssetRole(existing().minRole);
+      allow list: if isOwner() || (
+        isVerified() &&
+        (request.query.limit == null || request.query.limit <= 200) &&
+        canReadAssetRole(resource.data.minRole)
+      );
+      allow create: if isOwner() &&
+        isValidId(assetId) &&
+        isValidLibraryAssetPayload(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner() &&
+        isValidId(assetId) &&
+        isValidLibraryAssetPayload(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['minRole', 'updatedAt']);
+      allow delete: if isOwner() && isValidId(assetId);
     }
   }
 }

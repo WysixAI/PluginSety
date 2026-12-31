@@ -10,13 +10,18 @@ import {
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { auth } from '../lib/firebase';
+import { syncUserAccountOnLogin } from '../data/userRolesApi';
+import { auth, db } from '../lib/firebase';
 import { isOwnerEmail } from '../lib/owner';
+import { isValidUserRole, type UserRole } from '../lib/roles';
 
 interface AuthContextValue {
   user: User | null;
   isOwner: boolean;
+  userRole: UserRole;
+  roleReady: boolean;
   authReady: boolean;
   isSigningIn: boolean;
   authError: string | null;
@@ -63,6 +68,8 @@ function getAuthErrorMessage(error: unknown): string {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [userRole, setUserRole] = useState<UserRole>('User');
+  const [roleReady, setRoleReady] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -71,10 +78,64 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
+      if (!nextUser) {
+        setUserRole('User');
+        setRoleReady(true);
+      } else {
+        setRoleReady(false);
+      }
       setAuthReady(true);
     });
     return unsubscribe;
   }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    const ownerAccount = isOwnerEmail(user.email, user.emailVerified);
+
+    if (ownerAccount) {
+      setUserRole('Ultra');
+      setRoleReady(true);
+    }
+
+    // Ensure profile exists in /users/{uid} (new accounts always start as User)
+    void syncUserAccountOnLogin(user)
+      .then((role) => {
+        if (active && !ownerAccount) {
+          setUserRole(role);
+          setRoleReady(true);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setRoleReady(true);
+        }
+      });
+
+    // Live sync role changes made in Admin Panel
+    const unsubDoc = onSnapshot(
+      doc(db, 'users', user.uid),
+      (snap) => {
+        if (!active || ownerAccount) return;
+        if (snap.exists()) {
+          const role = snap.data().role;
+          setUserRole(isValidUserRole(role) ? role : 'User');
+        } else {
+          setUserRole('User');
+        }
+        setRoleReady(true);
+      },
+      () => {
+        if (active) setRoleReady(true);
+      },
+    );
+
+    return () => {
+      active = false;
+      unsubDoc();
+    };
+  }, [user]);
 
   const signInWithGoogle = async () => {
     setIsSigningIn(true);
@@ -108,6 +169,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         isOwner,
+        userRole,
+        roleReady,
         authReady,
         isSigningIn,
         authError,

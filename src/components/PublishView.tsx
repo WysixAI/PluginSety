@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Check,
   Code2,
@@ -282,23 +282,31 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
   };
 
   // Flatten Creator sets for clean listing
-  const creatorSetEntries = creatorServers.flatMap((server) =>
-    server.sets.map((setItem) => ({
-      server,
-      setItem,
-      published: publishedSets.find(
-        (pub) => pub.serverId === server.id && pub.setId === setItem.id,
+  const creatorSetEntries = useMemo(
+    () =>
+      creatorServers.flatMap((server) =>
+        server.sets.map((setItem) => ({
+          server,
+          setItem,
+          published: publishedSets.find(
+            (pub) => pub.serverId === server.id && pub.setId === setItem.id,
+          ),
+        })),
       ),
-    })),
+    [creatorServers, publishedSets],
   );
 
   // Published sets whose source set was deleted in Creator
-  const orphanedPublished = publishedSets.filter(
-    (pub) =>
-      !creatorServers.some(
-        (server) =>
-          server.id === pub.serverId && server.sets.some((s) => s.id === pub.setId),
+  const orphanedPublished = useMemo(
+    () =>
+      publishedSets.filter(
+        (pub) =>
+          !creatorServers.some(
+            (server) =>
+              server.id === pub.serverId && server.sets.some((s) => s.id === pub.setId),
+          ),
       ),
+    [creatorServers, publishedSets],
   );
 
   const toggleReleaseSlug = (slug: string) => {
@@ -588,7 +596,7 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
                               <button
                                 type="button"
                                 onClick={() => openPublishModal(server, setItem, published)}
-                                className="ui-btn-shimmer inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white text-xs font-medium whitespace-nowrap cursor-pointer"
+                                className="wyx-btn-textured ui-btn-shimmer inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white text-xs font-medium whitespace-nowrap cursor-pointer"
                               >
                                 <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                                 <span>Aktualizuj API</span>
@@ -640,7 +648,7 @@ export function PublishView({ onOpenCreator }: PublishViewProps) {
                             <button
                               type="button"
                               onClick={() => openPublishModal(server, setItem)}
-                              className="ui-btn-shimmer inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white text-xs font-medium whitespace-nowrap cursor-pointer"
+                              className="wyx-btn-textured ui-btn-shimmer inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white text-xs font-medium whitespace-nowrap cursor-pointer"
                             >
                               <UploadCloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               <span>Opublikuj do API</span>

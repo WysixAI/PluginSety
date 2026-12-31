@@ -236,6 +236,180 @@
         "publishedSetSlugs",
         "createdAt"
       ]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Google user account profile storing role assigned by the owner (User, Plus, Pro, or Ultra).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "role": {
+          "type": "string",
+          "enum": ["User", "Plus", "Pro", "Ultra"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "photoURL", "role", "createdAt", "lastLoginAt"]
+    },
+    "LibraryCatalogItem": {
+      "title": "LibraryCatalogItem",
+      "description": "Lightweight metadata for a shared Library asset (no binary payload).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["image", "audio", "other"]
+        },
+        "ext": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12,
+          "pattern": "^[a-z0-9]+$"
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "originalSizeBytes": {
+          "type": "number"
+        },
+        "compressed": {
+          "type": "boolean"
+        },
+        "encoding": {
+          "type": "string",
+          "enum": ["dataurl", "gzip-b64", "raw-text"]
+        },
+        "minRole": {
+          "type": "string",
+          "enum": ["User", "Plus", "Pro", "Ultra"]
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "pixelated": {
+          "type": "boolean"
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "filename",
+        "kind",
+        "ext",
+        "mimeType",
+        "sizeBytes",
+        "originalSizeBytes",
+        "compressed",
+        "encoding",
+        "minRole",
+        "tag",
+        "pixelated",
+        "width",
+        "height",
+        "durationSec",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LibraryAssetPayload": {
+      "title": "LibraryAssetPayload",
+      "description": "Compressed Library asset payload strictly gated by user role rank.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "minRole": {
+          "type": "string",
+          "enum": ["User", "Plus", "Pro", "Ultra"]
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "encoding": {
+          "type": "string",
+          "enum": ["dataurl", "gzip-b64", "raw-text"]
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 920000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "minRole", "mimeType", "encoding", "data", "updatedAt"]
     }
   },
   "firestore": {
@@ -258,6 +432,18 @@
     "/licenses/{licenseKey}": {
       "schema": { "$ref": "#/entities/License" },
       "description": "License keys keyed by exact 5-5-5-5 alphanumeric key string."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Google accounts synced on login with owner-managed role (User, Plus, Pro, Ultra)."
+    },
+    "/libraryCatalog/{assetId}": {
+      "schema": { "$ref": "#/entities/LibraryCatalogItem" },
+      "description": "Metadata-only catalog of Library assets readable by signed-in users."
+    },
+    "/libraryAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/LibraryAssetPayload" },
+      "description": "Compressed Library asset payloads gated by role rank."
     }
   }
 }
