@@ -266,19 +266,9 @@ export default function App() {
                     )}
 
                     <div className="space-y-2.5 pt-2">
-                      <div className="flex items-center gap-3 flex-wrap">
-                        <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-zinc-100">
-                          WYX GUI Studio
-                        </h1>
-                        {user && (
-                          <RankText
-                            role={userRole}
-                            isOwner={isOwner}
-                            prefix={isOwner ? undefined : 'Ranga:'}
-                            size="sm"
-                          />
-                        )}
-                      </div>
+                      <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-zinc-100">
+                        WYX GUI Studio
+                      </h1>
                       <p className="text-sm text-zinc-400 leading-relaxed max-w-xl">
                         {isOwner
                           ? 'Edytor setów GUI do Minecrafta z podglądem slotów, biblioteką assetów, publikacją API i panelem rang.'

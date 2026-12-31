@@ -484,7 +484,6 @@ export function LibraryView() {
             <div className="min-w-0">
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h1 className="text-xl font-bold tracking-[-0.01em] text-zinc-100">Library</h1>
-                <RankText role={userRole} isOwner={isOwner} size="sm" />
                 <span className="text-xs text-zinc-500 tabular-nums">
                   {stats.total} assetów · {stats.images} ikon · {stats.audio} dźwięków
                   {isOwner && stats.storedBytes > 0
