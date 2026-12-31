@@ -93,6 +93,7 @@ export function LibraryView() {
   const [catalog, setCatalog] = useState<CloudLibraryCatalogItem[]>([]);
   const [blobsMap, setBlobsMap] = useState<Map<string, Blob>>(() => new Map());
   const [loading, setLoading] = useState(true);
+  const [payloadsLoading, setPayloadsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: 'error' | 'ok'; text: string } | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -140,14 +141,18 @@ export function LibraryView() {
   const loadLibrary = useCallback(async () => {
     if (!user || !roleReady) return;
     setLoading(true);
+    setPayloadsLoading(true);
     setLoadError(null);
 
     try {
-      const [items, payloads] = await Promise.all([
-        listLibraryCatalog(),
-        listUnlockedLibraryPayloads(userRole, isOwner),
-      ]);
+      const catalogPromise = listLibraryCatalog();
+      const payloadsPromise = listUnlockedLibraryPayloads(userRole, isOwner);
 
+      const items = await catalogPromise;
+      setCatalog(items);
+      setLoading(false);
+
+      const payloads = await payloadsPromise;
       const itemsById = new Map(items.map((item) => [item.id, item]));
       const nextBlobs = new Map<string, Blob>();
       const entries = Array.from(payloads.entries());
@@ -173,8 +178,8 @@ export function LibraryView() {
         blobUrlsRef.current.set(id, URL.createObjectURL(blob));
       });
 
-      setCatalog(items);
       setBlobsMap(nextBlobs);
+      setPayloadsLoading(false);
       setUrlRevision((r) => r + 1);
 
       // Owner-only one-time backfill: generate watermarked preview thumbnails for older images
@@ -184,7 +189,6 @@ export function LibraryView() {
         );
         if (missing.length > 0) {
           void (async () => {
-            const generated = new Map<string, string>();
             for (const item of missing) {
               const sourceBlob = nextBlobs.get(item.id);
               if (!sourceBlob) continue;
@@ -192,26 +196,20 @@ export function LibraryView() {
               if (!previewUrl) continue;
               try {
                 await saveLibraryCatalogPreview(item.id, previewUrl);
-                generated.set(item.id, previewUrl);
+                setCatalog((prev) =>
+                  prev.map((it) => (it.id === item.id ? { ...it, previewDataUrl: previewUrl } : it)),
+                );
               } catch {
                 // Non-fatal: continue remaining items
               }
-            }
-            if (generated.size > 0) {
-              setCatalog((prev) =>
-                prev.map((it) => {
-                  const p = generated.get(it.id);
-                  return p ? { ...it, previewDataUrl: p } : it;
-                }),
-              );
             }
           })();
         }
       }
     } catch {
       setLoadError('Nie udało się wczytać biblioteki assetów z bazy danych.');
-    } finally {
       setLoading(false);
+      setPayloadsLoading(false);
     }
   }, [isOwner, roleReady, user, userRole]);
 
@@ -679,7 +677,9 @@ export function LibraryView() {
 
                   {/* Center Appearance */}
                   <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none z-[1]">
-                    {!unlocked ? null : item.kind === 'image' && url ? (
+                    {!unlocked ? null : !url && payloadsLoading ? (
+                      <Loader2 className="w-5 h-5 animate-spin text-zinc-500" aria-hidden="true" />
+                    ) : item.kind === 'image' && url ? (
                       <img
                         src={url}
                         alt={item.name}
