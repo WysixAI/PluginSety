@@ -53,7 +53,7 @@ type ColumnCount = 8 | 10 | 15;
 
 const COLUMNS_STORAGE_KEY = 'wyx-library-columns-v1';
 const SORT_STORAGE_KEY = 'wyx-library-sort-v1';
-const WM_REFRESHED_STORAGE_KEY = 'wyx-wm-refreshed-v2';
+const WM_REFRESHED_STORAGE_KEY = 'wyx-wm-refreshed-v3';
 const COLUMN_OPTIONS: ReadonlyArray<ColumnCount> = [8, 10, 15];
 
 const SORT_OPTIONS: ReadonlyArray<{ id: SortOption; label: string }> = [

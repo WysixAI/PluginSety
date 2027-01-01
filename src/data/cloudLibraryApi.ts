@@ -136,11 +136,17 @@ export async function listUnlockedLibraryPayloads(
     const allowedRoles = getAllowedRolesFor(userRole);
     const q = isOwner
       ? query(collection(db, 'libraryAssets'), limit(200))
-      : query(
-          collection(db, 'libraryAssets'),
-          where('minRole', 'in', allowedRoles),
-          limit(200),
-        );
+      : allowedRoles.length === 1
+        ? query(
+            collection(db, 'libraryAssets'),
+            where('minRole', '==', allowedRoles[0]),
+            limit(200),
+          )
+        : query(
+            collection(db, 'libraryAssets'),
+            where('minRole', 'in', allowedRoles),
+            limit(200),
+          );
     const snap = await getDocs(q);
     const map = new Map<string, CloudLibraryPayload>();
     for (const d of snap.docs) {
