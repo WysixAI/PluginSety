@@ -43,26 +43,27 @@ import { RankText } from './RankText';
 import { USER_ROLES, hasRequiredRole, type UserRole } from '../lib/roles';
 
 type FilterTab = 'all' | AssetKind;
-type ColumnCount = 5 | 8 | 10;
+type ColumnCount = 8 | 10 | 15;
 
 const COLUMNS_STORAGE_KEY = 'wyx-library-columns-v1';
-const COLUMN_OPTIONS: ReadonlyArray<ColumnCount> = [5, 8, 10];
+const COLUMN_OPTIONS: ReadonlyArray<ColumnCount> = [8, 10, 15];
 
 const GRID_COLUMNS_CLASS: Record<ColumnCount, string> = {
-  5: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5',
   8: 'grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5',
   10: 'grid-cols-3 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-2',
+  15: 'grid-cols-4 sm:grid-cols-6 md:grid-cols-10 lg:grid-cols-[repeat(15,minmax(0,1fr))] gap-1.5',
 };
 
 function readStoredColumns(): ColumnCount {
   try {
     const raw = window.localStorage.getItem(COLUMNS_STORAGE_KEY);
-    if (raw === '8') return 8;
     if (raw === '10') return 10;
+    if (raw === '15') return 15;
+    if (raw === '8') return 8;
   } catch {
     // Ignore storage access errors
   }
-  return 5;
+  return 8;
 }
 
 const FILTER_TABS: ReadonlyArray<{ id: FilterTab; label: string }> = [
@@ -136,7 +137,8 @@ export function LibraryView() {
     }
   }, []);
   const isCompact = columns >= 8;
-  const isDense = columns === 10;
+  const isDense = columns >= 10;
+  const isUltraDense = columns === 15;
 
   const [playingId, setPlayingId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -149,20 +151,24 @@ export function LibraryView() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const blobUrlsRef = useRef<Map<string, string>>(new Map());
+  const blobsMapRef = useRef<Map<string, Blob>>(new Map());
+  const loadSeqRef = useRef(0);
+  const userId = user?.uid ?? null;
   const [, setUrlRevision] = useState(0);
 
-  const getObjectUrl = useCallback(
-    (id: string): string | null => {
-      const existing = blobUrlsRef.current.get(id);
-      if (existing) return existing;
-      const blob = blobsMap.get(id);
-      if (!blob) return null;
-      const url = URL.createObjectURL(blob);
-      blobUrlsRef.current.set(id, url);
-      return url;
-    },
-    [blobsMap],
-  );
+  useEffect(() => {
+    blobsMapRef.current = blobsMap;
+  }, [blobsMap]);
+
+  const getObjectUrl = useCallback((id: string): string | null => {
+    const existing = blobUrlsRef.current.get(id);
+    if (existing) return existing;
+    const blob = blobsMapRef.current.get(id);
+    if (!blob) return null;
+    const url = URL.createObjectURL(blob);
+    blobUrlsRef.current.set(id, url);
+    return url;
+  }, []);
 
   useEffect(() => {
     const urls = blobUrlsRef.current;
@@ -174,19 +180,23 @@ export function LibraryView() {
   }, []);
 
   const loadLibrary = useCallback(async () => {
-    if (!user || !roleReady) return;
+    if (!userId || !roleReady) return;
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setPayloadsLoading(true);
     setLoadError(null);
 
     try {
       const items = await listLibraryCatalog();
+      if (seq !== loadSeqRef.current) return;
       setCatalog(items);
       setLoading(false);
 
       // Fetch unlocked payloads in the background without blocking or breaking catalog rendering
+      let loadedBlobs = new Map<string, Blob>();
       try {
         const payloads = await listUnlockedLibraryPayloads(userRole, isOwner);
+        if (seq !== loadSeqRef.current) return;
         const itemsById = new Map(items.map((item) => [item.id, item]));
         const nextBlobs = new Map<string, Blob>();
         const entries = Array.from(payloads.entries());
@@ -204,6 +214,7 @@ export function LibraryView() {
             }
           }),
         );
+        if (seq !== loadSeqRef.current) return;
 
         // Rebuild object URLs cleanly
         blobUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
@@ -212,23 +223,28 @@ export function LibraryView() {
           blobUrlsRef.current.set(id, URL.createObjectURL(blob));
         });
 
+        loadedBlobs = nextBlobs;
+        blobsMapRef.current = nextBlobs;
         setBlobsMap(nextBlobs);
       } catch (payloadErr) {
         console.warn('Hurtowe wczytywanie payloadów pominięte (katalog działa):', payloadErr);
       } finally {
-        setPayloadsLoading(false);
-        setUrlRevision((r) => r + 1);
+        if (seq === loadSeqRef.current) {
+          setPayloadsLoading(false);
+          setUrlRevision((r) => r + 1);
+        }
       }
 
       // Owner-only one-time backfill: generate watermarked preview thumbnails for older images
-      if (isOwner) {
+      if (isOwner && seq === loadSeqRef.current) {
         const missing = items.filter(
           (item) => item.kind === 'image' && !item.previewDataUrl,
         );
         if (missing.length > 0) {
           void (async () => {
             for (const item of missing) {
-              let sourceBlob = blobsMap.get(item.id);
+              if (seq !== loadSeqRef.current) return;
+              let sourceBlob = loadedBlobs.get(item.id) ?? blobsMapRef.current.get(item.id);
               if (!sourceBlob) {
                 try {
                   const payload = await getCloudLibraryPayload(item.id);
@@ -239,9 +255,9 @@ export function LibraryView() {
                   continue;
                 }
               }
-              if (!sourceBlob) continue;
+              if (!sourceBlob || seq !== loadSeqRef.current) continue;
               const previewUrl = await generateWatermarkedPreviewDataUrl(sourceBlob);
-              if (!previewUrl) continue;
+              if (!previewUrl || seq !== loadSeqRef.current) continue;
               try {
                 await saveLibraryCatalogPreview(item.id, previewUrl);
                 setCatalog((prev) =>
@@ -255,15 +271,19 @@ export function LibraryView() {
         }
       }
     } catch (catalogErr) {
+      if (seq !== loadSeqRef.current) return;
       console.error('Błąd wczytywania katalogu:', catalogErr);
       setLoadError('Nie udało się wczytać biblioteki assetów z bazy danych.');
       setLoading(false);
       setPayloadsLoading(false);
     }
-  }, [blobsMap, isOwner, roleReady, user, userRole]);
+  }, [isOwner, roleReady, userId, userRole]);
 
   useEffect(() => {
     void loadLibrary();
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [loadLibrary]);
 
   const stopAudio = useCallback(() => {
@@ -814,25 +834,33 @@ export function LibraryView() {
                   {/* Top row: readable rank wordmark + compact lock icon for locked tiles */}
                   <div
                     className={`relative z-10 flex items-center justify-between gap-1 ${
-                      isDense ? 'p-1.5' : isCompact ? 'p-2' : 'p-2.5'
+                      isUltraDense ? 'p-1' : isDense ? 'p-1.5' : isCompact ? 'p-2' : 'p-2.5'
                     }`}
                   >
                     <RankText
                       role={item.minRole}
                       size={isCompact ? 'xs' : 'md'}
                       className={`transition-opacity duration-200 ${
-                        unlocked ? 'opacity-80 group-hover:opacity-100' : 'opacity-100'
-                      }`}
+                        isUltraDense ? '!text-[7.5px] !tracking-wide' : ''
+                      } ${unlocked ? 'opacity-80 group-hover:opacity-100' : 'opacity-100'}`}
                     />
                     {!unlocked && (
                       <span
                         title={`Wymaga rangi ${item.minRole}`}
                         className={`inline-flex items-center justify-center rounded-md bg-[#0D1017]/80 border border-white/[0.12] text-zinc-300 shrink-0 ${
-                          isDense ? 'w-4 h-4' : isCompact ? 'w-5 h-5' : 'w-6 h-6'
+                          isUltraDense
+                            ? 'w-3.5 h-3.5'
+                            : isDense
+                              ? 'w-4 h-4'
+                              : isCompact
+                                ? 'w-5 h-5'
+                                : 'w-6 h-6'
                         }`}
                       >
                         <Lock
-                          className={isDense ? 'w-2.5 h-2.5' : 'w-3 h-3'}
+                          className={
+                            isUltraDense ? 'w-2 h-2' : isDense ? 'w-2.5 h-2.5' : 'w-3 h-3'
+                          }
                           strokeWidth={2}
                           aria-hidden="true"
                         />
@@ -843,7 +871,7 @@ export function LibraryView() {
                   {/* Center Appearance */}
                   <div
                     className={`absolute inset-0 flex items-center justify-center pointer-events-none z-[1] ${
-                      isDense ? 'p-3' : isCompact ? 'p-4' : 'p-6'
+                      isUltraDense ? 'p-1.5' : isDense ? 'p-3' : isCompact ? 'p-4' : 'p-6'
                     }`}
                   >
                     {!unlocked ? null : !url && payloadsLoading ? (
@@ -852,7 +880,9 @@ export function LibraryView() {
                       <img
                         src={url}
                         alt={item.name}
-                        className={`max-h-[56%] max-w-[62%] object-contain opacity-75 group-hover:opacity-100 group-hover:scale-110 transition-all duration-200 ${
+                        className={`${
+                          isUltraDense ? 'max-h-[68%] max-w-[74%]' : 'max-h-[56%] max-w-[62%]'
+                        } object-contain opacity-75 group-hover:opacity-100 group-hover:scale-110 transition-all duration-200 ${
                           item.pixelated ? '[image-rendering:pixelated]' : ''
                         }`}
                       />
@@ -862,7 +892,13 @@ export function LibraryView() {
                         onClick={() => handleTogglePlay(item)}
                         aria-label={isPlaying ? `Pauza ${item.name}` : `Odtwórz ${item.name}`}
                         className={`pointer-events-auto wyx-btn-textured inline-flex items-center justify-center rounded-full border transition-all duration-200 cursor-pointer ${
-                          isDense ? 'w-8 h-8' : isCompact ? 'w-9 h-9' : 'w-11 h-11'
+                          isUltraDense
+                            ? 'w-6 h-6'
+                            : isDense
+                              ? 'w-8 h-8'
+                              : isCompact
+                                ? 'w-9 h-9'
+                                : 'w-11 h-11'
                         } ${
                           isPlaying
                             ? 'bg-[#668CFF] border-[#668CFF] text-zinc-950 scale-105 opacity-100 shadow-[0_0_20px_-4px_rgba(102,140,255,0.7)]'
@@ -870,25 +906,37 @@ export function LibraryView() {
                         }`}
                       >
                         {isPlaying ? (
-                          <Pause className={isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'} strokeWidth={2} aria-hidden="true" />
+                          <Pause
+                            className={
+                              isUltraDense ? 'w-2.5 h-2.5' : isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'
+                            }
+                            strokeWidth={2}
+                            aria-hidden="true"
+                          />
                         ) : (
                           <Play
-                            className={`${isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'} ml-0.5`}
+                            className={`${
+                              isUltraDense ? 'w-2.5 h-2.5' : isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'
+                            } ml-0.5`}
                             strokeWidth={2}
                             aria-hidden="true"
                           />
                         )}
                       </button>
                     ) : (
-                      <div className="flex flex-col items-center gap-1.5 opacity-65 group-hover:opacity-100 transition-opacity duration-200">
+                      <div className="flex flex-col items-center gap-1 opacity-65 group-hover:opacity-100 transition-opacity duration-200">
                         <Package
-                          className={`${isDense ? 'w-6 h-6' : 'w-8 h-8'} text-[#8BA8FF]`}
+                          className={`${
+                            isUltraDense ? 'w-5 h-5' : isDense ? 'w-6 h-6' : 'w-8 h-8'
+                          } text-[#8BA8FF]`}
                           strokeWidth={1.5}
                           aria-hidden="true"
                         />
-                        <span className="text-[10px] font-mono uppercase text-zinc-400">
-                          .{displayExt}
-                        </span>
+                        {!isUltraDense && (
+                          <span className="text-[10px] font-mono uppercase text-zinc-400">
+                            .{displayExt}
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>
@@ -896,12 +944,18 @@ export function LibraryView() {
                   {/* Bottom Info & Hover Actions Overlay */}
                   <div
                     className={`relative z-10 bg-gradient-to-t from-[#0D1017]/95 via-[#0D1017]/70 to-transparent transition-all duration-200 ${
-                      isDense ? 'p-1.5' : isCompact ? 'p-2' : 'p-2.5'
+                      isUltraDense ? 'p-1' : isDense ? 'p-1.5' : isCompact ? 'p-2' : 'p-2.5'
                     }`}
                   >
                     <div
                       className={`font-semibold truncate transition-colors duration-200 ${
-                        isDense ? 'text-[10px]' : isCompact ? 'text-[11px]' : 'text-xs'
+                        isUltraDense
+                          ? 'text-[9px]'
+                          : isDense
+                            ? 'text-[10px]'
+                            : isCompact
+                              ? 'text-[11px]'
+                              : 'text-xs'
                       } ${unlocked ? 'text-zinc-300/80 group-hover:text-zinc-50' : 'text-zinc-500'}`}
                       title={item.name}
                     >
@@ -909,21 +963,23 @@ export function LibraryView() {
                     </div>
 
                     <div className="max-h-0 opacity-0 group-hover:max-h-28 group-hover:opacity-100 overflow-hidden transition-all duration-200">
-                      <div className="pt-0.5 text-[10px] text-zinc-400 tabular-nums truncate">
-                        <span className="font-mono uppercase">{displayExt}</span> ·{' '}
-                        {formatBytes(displayBytes)}
-                        {item.width > 0 && item.height > 0 ? ` · ${item.width}×${item.height}` : ''}
-                        {item.durationSec > 0 ? ` · ${formatDuration(item.durationSec)}` : ''}
-                      </div>
-                      {isHeavilyShrunk(item) && (
+                      {!isUltraDense && (
+                        <div className="pt-0.5 text-[10px] text-zinc-400 tabular-nums truncate">
+                          <span className="font-mono uppercase">{displayExt}</span> ·{' '}
+                          {formatBytes(displayBytes)}
+                          {item.width > 0 && item.height > 0 ? ` · ${item.width}×${item.height}` : ''}
+                          {item.durationSec > 0 ? ` · ${formatDuration(item.durationSec)}` : ''}
+                        </div>
+                      )}
+                      {!isUltraDense && isHeavilyShrunk(item) && (
                         <div className="pt-0.5 text-[9.5px] leading-tight text-amber-300/90">
                           Ikona jest zmniejszona — po pobraniu wygląda lepiej.
                         </div>
                       )}
 
                       {unlocked && (
-                        <div className="pt-2 flex items-center justify-between gap-1">
-                          <div className="flex items-center gap-1">
+                        <div className={`${isUltraDense ? 'pt-1' : 'pt-2'} flex items-center justify-between gap-0.5`}>
+                          <div className="flex items-center gap-0.5">
                             <button
                               type="button"
                               onClick={(e) => {
@@ -932,9 +988,11 @@ export function LibraryView() {
                               }}
                               title="Pobierz"
                               aria-label={`Pobierz ${item.name}`}
-                              className="inline-flex items-center justify-center w-6 h-6 rounded bg-white/[0.08] hover:bg-[#668CFF] hover:text-zinc-950 text-zinc-200 cursor-pointer transition-colors"
+                              className={`inline-flex items-center justify-center rounded bg-white/[0.08] hover:bg-[#668CFF] hover:text-zinc-950 text-zinc-200 cursor-pointer transition-colors ${
+                                isUltraDense ? 'w-5 h-5' : 'w-6 h-6'
+                              }`}
                             >
-                              <Download className="w-3 h-3" aria-hidden="true" />
+                              <Download className={isUltraDense ? 'w-2.5 h-2.5' : 'w-3 h-3'} aria-hidden="true" />
                             </button>
                             {isOwner && (
                               <button
@@ -945,9 +1003,11 @@ export function LibraryView() {
                                 }}
                                 title="Edytuj i ranga"
                                 aria-label={`Edytuj ${item.name}`}
-                                className="inline-flex items-center justify-center w-6 h-6 rounded bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 cursor-pointer"
+                                className={`inline-flex items-center justify-center rounded bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 cursor-pointer ${
+                                  isUltraDense ? 'w-5 h-5' : 'w-6 h-6'
+                                }`}
                               >
-                                <Pencil className="w-3 h-3" aria-hidden="true" />
+                                <Pencil className={isUltraDense ? 'w-2.5 h-2.5' : 'w-3 h-3'} aria-hidden="true" />
                               </button>
                             )}
                           </div>
@@ -961,9 +1021,11 @@ export function LibraryView() {
                               }}
                               title="Usuń"
                               aria-label={`Usuń ${item.name}`}
-                              className="inline-flex items-center justify-center w-6 h-6 rounded bg-white/[0.06] hover:bg-red-500/25 text-zinc-400 hover:text-red-300 cursor-pointer transition-colors"
+                              className={`inline-flex items-center justify-center rounded bg-white/[0.06] hover:bg-red-500/25 text-zinc-400 hover:text-red-300 cursor-pointer transition-colors ${
+                                isUltraDense ? 'w-5 h-5' : 'w-6 h-6'
+                              }`}
                             >
-                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              <Trash2 className={isUltraDense ? 'w-2.5 h-2.5' : 'w-3 h-3'} aria-hidden="true" />
                             </button>
                           )}
                         </div>
