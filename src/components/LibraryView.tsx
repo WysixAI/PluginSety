@@ -4,9 +4,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
+  ArrowUpDown,
+  Check,
+  ChevronDown,
   Download,
   FolderOpen,
   LayoutGrid,
@@ -18,6 +21,7 @@ import {
   Play,
   Plus,
   Search,
+  SlidersHorizontal,
   Trash2,
   Upload,
   X,
@@ -40,13 +44,65 @@ import {
   type CloudLibraryCatalogItem,
 } from '../data/cloudLibraryApi';
 import { RankText } from './RankText';
-import { USER_ROLES, hasRequiredRole, type UserRole } from '../lib/roles';
+import { ROLE_RANK, USER_ROLES, hasRequiredRole, type UserRole } from '../lib/roles';
 
 type FilterTab = 'all' | AssetKind;
+type AccessFilter = 'all' | 'unlocked' | 'locked';
+type SortOption = 'access-desc' | 'newest' | 'oldest' | 'role-asc' | 'role-desc' | 'name-asc';
 type ColumnCount = 8 | 10 | 15;
 
 const COLUMNS_STORAGE_KEY = 'wyx-library-columns-v1';
+const SORT_STORAGE_KEY = 'wyx-library-sort-v1';
+const WM_REFRESHED_STORAGE_KEY = 'wyx-wm-refreshed-v2';
 const COLUMN_OPTIONS: ReadonlyArray<ColumnCount> = [8, 10, 15];
+
+const SORT_OPTIONS: ReadonlyArray<{ id: SortOption; label: string }> = [
+  { id: 'access-desc', label: 'Dostępne na górze' },
+  { id: 'newest', label: 'Najnowsze' },
+  { id: 'oldest', label: 'Najstarsze' },
+  { id: 'role-asc', label: 'Ranga: rosnąco' },
+  { id: 'role-desc', label: 'Ranga: malejąco' },
+  { id: 'name-asc', label: 'Nazwa: A–Z' },
+];
+
+function readStoredSort(): SortOption {
+  try {
+    const raw = window.localStorage.getItem(SORT_STORAGE_KEY);
+    if (SORT_OPTIONS.some((opt) => opt.id === raw)) {
+      return raw as SortOption;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'access-desc';
+}
+
+function getCreatedTimestamp(createdAt: string): number {
+  const ms = Date.parse(createdAt);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function readRefreshedWmIds(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(WM_REFRESHED_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return new Set(parsed.filter((v): v is string => typeof v === 'string'));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return new Set();
+}
+
+function saveRefreshedWmIds(ids: Set<string>): void {
+  try {
+    window.localStorage.setItem(WM_REFRESHED_STORAGE_KEY, JSON.stringify(Array.from(ids)));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 const GRID_COLUMNS_CLASS: Record<ColumnCount, string> = {
   8: 'grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5',
@@ -125,8 +181,55 @@ export function LibraryView() {
 
   const [uploadMinRole, setUploadMinRole] = useState<UserRole>('User');
   const [filter, setFilter] = useState<FilterTab>('all');
+  const [accessFilter, setAccessFilter] = useState<AccessFilter>('all');
+  const [selectedRoles, setSelectedRoles] = useState<UserRole[]>([]);
+  const [sortBy, setSortBy] = useState<SortOption>(() => readStoredSort());
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const filterMenuRef = useRef<HTMLDivElement | null>(null);
+  const sortMenuRef = useRef<HTMLDivElement | null>(null);
   const [search, setSearch] = useState('');
   const [columns, setColumns] = useState<ColumnCount>(() => readStoredColumns());
+
+  const toggleRoleFilter = useCallback((role: UserRole) => {
+    setSelectedRoles((prev) =>
+      prev.includes(role) ? prev.filter((r) => r !== role) : [...prev, role],
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!filterMenuOpen && !sortMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (filterMenuOpen && filterMenuRef.current && !filterMenuRef.current.contains(target)) {
+        setFilterMenuOpen(false);
+      }
+      if (sortMenuOpen && sortMenuRef.current && !sortMenuRef.current.contains(target)) {
+        setSortMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setFilterMenuOpen(false);
+        setSortMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [filterMenuOpen, sortMenuOpen]);
+
+  const handleSetSort = useCallback((next: SortOption) => {
+    setSortBy(next);
+    try {
+      window.localStorage.setItem(SORT_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
 
   const handleSetColumns = useCallback((next: ColumnCount) => {
     setColumns(next);
@@ -235,14 +338,15 @@ export function LibraryView() {
         }
       }
 
-      // Owner-only one-time backfill: generate watermarked preview thumbnails for older images
+      // Owner-only one-time backfill/upgrade: generate irregular anti-AI watermarked previews
       if (isOwner && seq === loadSeqRef.current) {
-        const missing = items.filter(
-          (item) => item.kind === 'image' && !item.previewDataUrl,
+        const refreshedIds = readRefreshedWmIds();
+        const needsPreview = items.filter(
+          (item) => item.kind === 'image' && (!item.previewDataUrl || !refreshedIds.has(item.id)),
         );
-        if (missing.length > 0) {
+        if (needsPreview.length > 0) {
           void (async () => {
-            for (const item of missing) {
+            for (const item of needsPreview) {
               if (seq !== loadSeqRef.current) return;
               let sourceBlob = loadedBlobs.get(item.id) ?? blobsMapRef.current.get(item.id);
               if (!sourceBlob) {
@@ -256,10 +360,12 @@ export function LibraryView() {
                 }
               }
               if (!sourceBlob || seq !== loadSeqRef.current) continue;
-              const previewUrl = await generateWatermarkedPreviewDataUrl(sourceBlob);
+              const previewUrl = await generateWatermarkedPreviewDataUrl(sourceBlob, item.id);
               if (!previewUrl || seq !== loadSeqRef.current) continue;
               try {
                 await saveLibraryCatalogPreview(item.id, previewUrl);
+                refreshedIds.add(item.id);
+                saveRefreshedWmIds(refreshedIds);
                 setCatalog((prev) =>
                   prev.map((it) => (it.id === item.id ? { ...it, previewDataUrl: previewUrl } : it)),
                 );
@@ -410,6 +516,13 @@ export function LibraryView() {
       }
 
       if (addedResults.length > 0) {
+        const refreshedIds = readRefreshedWmIds();
+        for (const r of addedResults) {
+          if (r.item.kind === 'image' && r.item.previewDataUrl) {
+            refreshedIds.add(r.item.id);
+          }
+        }
+        saveRefreshedWmIds(refreshedIds);
         const addedItems = addedResults.map((r) => r.item);
         setCatalog((prev) => [...addedItems.reverse(), ...prev]);
         setUrlRevision((r) => r + 1);
@@ -506,10 +619,31 @@ export function LibraryView() {
     return { total: catalog.length, images, audio };
   }, [catalog]);
 
+  const roleCounts = useMemo(() => {
+    const counts: Record<UserRole, number> = {
+      User: 0,
+      Plus: 0,
+      Pro: 0,
+      Ultra: 0,
+    };
+    for (const item of catalog) {
+      if (filter !== 'all' && item.kind !== filter) continue;
+      if (item.minRole in counts) {
+        counts[item.minRole] += 1;
+      }
+    }
+    return counts;
+  }, [catalog, filter]);
+
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return catalog.filter((item) => {
+    const hasRoleSubset = selectedRoles.length > 0;
+    const filtered = catalog.filter((item) => {
       if (filter !== 'all' && item.kind !== filter) return false;
+      const unlocked = hasRequiredRole(userRole, item.minRole, isOwner);
+      if (accessFilter === 'unlocked' && !unlocked) return false;
+      if (accessFilter === 'locked' && unlocked) return false;
+      if (hasRoleSubset && !selectedRoles.includes(item.minRole)) return false;
       if (!q) return true;
       const displayExt = getDownloadExt(item, blobsMap.get(item.id));
       return (
@@ -521,7 +655,57 @@ export function LibraryView() {
         item.minRole.toLowerCase().includes(q)
       );
     });
-  }, [blobsMap, catalog, filter, search]);
+
+    const sorted = [...filtered];
+    sorted.sort((a, b) => {
+      const aTime = getCreatedTimestamp(a.createdAt);
+      const bTime = getCreatedTimestamp(b.createdAt);
+
+      switch (sortBy) {
+        case 'access-desc': {
+          const aUnlocked = hasRequiredRole(userRole, a.minRole, isOwner) ? 1 : 0;
+          const bUnlocked = hasRequiredRole(userRole, b.minRole, isOwner) ? 1 : 0;
+          if (aUnlocked !== bUnlocked) return bUnlocked - aUnlocked;
+          return bTime - aTime;
+        }
+        case 'newest':
+          return bTime - aTime;
+        case 'oldest':
+          return aTime - bTime;
+        case 'role-asc': {
+          const diff = (ROLE_RANK[a.minRole] ?? 1) - (ROLE_RANK[b.minRole] ?? 1);
+          return diff !== 0 ? diff : bTime - aTime;
+        }
+        case 'role-desc': {
+          const diff = (ROLE_RANK[b.minRole] ?? 1) - (ROLE_RANK[a.minRole] ?? 1);
+          return diff !== 0 ? diff : bTime - aTime;
+        }
+        case 'name-asc':
+          return a.name.localeCompare(b.name, 'pl', { sensitivity: 'base' });
+        default:
+          return bTime - aTime;
+      }
+    });
+    return sorted;
+  }, [accessFilter, blobsMap, catalog, filter, isOwner, search, selectedRoles, sortBy, userRole]);
+
+  const filterButtonLabel = useMemo(() => {
+    const accessPart =
+      accessFilter === 'unlocked' ? 'Dostępne' : accessFilter === 'locked' ? 'Zablokowane' : '';
+    const rolePart =
+      selectedRoles.length === 0
+        ? ''
+        : selectedRoles.length === 1
+          ? selectedRoles[0]
+          : `${selectedRoles.length} rangi`;
+    if (accessPart && rolePart) return `${accessPart} · ${rolePart}`;
+    if (accessPart) return accessPart;
+    if (rolePart) return `Ranga: ${rolePart}`;
+    return 'Wszystkie rangi';
+  }, [accessFilter, selectedRoles]);
+
+  const hasActiveFilterPopover = accessFilter !== 'all' || selectedRoles.length > 0;
+  const activeSortLabel = SORT_OPTIONS.find((opt) => opt.id === sortBy)?.label ?? 'Sortuj';
 
   return (
     <section
@@ -695,7 +879,7 @@ export function LibraryView() {
             })}
           </div>
 
-          <div className="relative w-full sm:w-64">
+          <div className="relative w-full sm:w-56">
             <Search
               className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
               strokeWidth={1.75}
@@ -708,6 +892,226 @@ export function LibraryView() {
               placeholder="Szukaj po nazwie, tagu..."
               className="w-full min-h-[38px] pl-9 pr-3 py-1.5 rounded-lg bg-[#0E1014] border border-white/[0.08] text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-[#668CFF] transition-colors"
             />
+          </div>
+
+          {/* Custom dark multi-select Rank & Access filter popover */}
+          <div ref={filterMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setFilterMenuOpen((open) => !open);
+                setSortMenuOpen(false);
+              }}
+              aria-expanded={filterMenuOpen}
+              aria-haspopup="menu"
+              title="Filtruj po dostępie lub rangach"
+              className={`inline-flex items-center gap-2 h-[38px] px-3 rounded-lg bg-[#0E1014] border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                filterMenuOpen || hasActiveFilterPopover
+                  ? 'border-[#668CFF]/55 text-zinc-100 bg-[#141926]'
+                  : 'border-white/[0.08] text-zinc-200 hover:border-white/[0.16] hover:bg-[#14171F]'
+              }`}
+            >
+              <SlidersHorizontal
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  hasActiveFilterPopover ? 'text-[#8BA8FF]' : 'text-zinc-500'
+                }`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span>{filterButtonLabel}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-zinc-500 transition-transform duration-150 ${
+                  filterMenuOpen ? 'rotate-180 text-zinc-300' : ''
+                }`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            </button>
+
+            <AnimatePresence>
+              {filterMenuOpen && (
+                <motion.div
+                  role="menu"
+                  initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                  transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                  className="absolute left-0 top-full mt-1.5 z-40 w-60 rounded-xl bg-[#161A22] border border-white/[0.1] shadow-[0_18px_40px_-10px_rgba(0,0,0,0.85)] p-2 space-y-2"
+                >
+                  <div>
+                    <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                      Dostęp
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#0E1014] border border-white/[0.06]">
+                      {(
+                        [
+                          { id: 'all', label: 'Wszystkie' },
+                          { id: 'unlocked', label: 'Dostępne' },
+                          { id: 'locked', label: 'Blokada' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = accessFilter === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setAccessFilter(opt.id)}
+                            className={`px-1.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-white/[0.12] text-zinc-100'
+                                : 'text-zinc-500 hover:text-zinc-300'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="border-t border-white/[0.06] pt-2">
+                    <div className="flex items-center justify-between px-2 pb-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                        Rangi
+                      </span>
+                      {selectedRoles.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedRoles([])}
+                          className="text-[10px] font-medium text-[#8BA8FF] hover:text-[#A9BEFF] cursor-pointer"
+                        >
+                          Wszystkie
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="space-y-0.5">
+                      {USER_ROLES.map((roleOpt) => {
+                        const checked = selectedRoles.includes(roleOpt);
+                        return (
+                          <button
+                            key={roleOpt}
+                            type="button"
+                            role="menuitemcheckbox"
+                            aria-checked={checked}
+                            onClick={() => toggleRoleFilter(roleOpt)}
+                            className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                              checked
+                                ? 'bg-[#668CFF]/12 text-zinc-100'
+                                : 'text-zinc-300 hover:bg-white/[0.05]'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <span
+                                aria-hidden="true"
+                                className={`inline-flex items-center justify-center w-4 h-4 rounded-[4px] border transition-colors ${
+                                  checked
+                                    ? 'bg-[#668CFF] border-[#668CFF] text-zinc-950'
+                                    : 'bg-[#0E1014] border-white/[0.16]'
+                                }`}
+                              >
+                                {checked && <Check className="w-3 h-3" strokeWidth={2.5} />}
+                              </span>
+                              <RankText role={roleOpt} size="xs" />
+                            </span>
+                            <span className="text-[11px] text-zinc-500 tabular-nums">
+                              {roleCounts[roleOpt]}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {hasActiveFilterPopover && (
+                    <div className="border-t border-white/[0.06] pt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccessFilter('all');
+                          setSelectedRoles([]);
+                        }}
+                        className="w-full py-1.5 rounded-lg text-[11px] font-medium text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.05] transition-colors cursor-pointer"
+                      >
+                        Wyczyść filtry
+                      </button>
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* Custom dark Sort popover */}
+          <div ref={sortMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setSortMenuOpen((open) => !open);
+                setFilterMenuOpen(false);
+              }}
+              aria-expanded={sortMenuOpen}
+              aria-haspopup="menu"
+              title="Sortowanie biblioteki"
+              className={`inline-flex items-center gap-2 h-[38px] px-3 rounded-lg bg-[#0E1014] border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                sortMenuOpen
+                  ? 'border-[#668CFF]/55 text-zinc-100 bg-[#141926]'
+                  : 'border-white/[0.08] text-zinc-200 hover:border-white/[0.16] hover:bg-[#14171F]'
+              }`}
+            >
+              <ArrowUpDown
+                className="w-3.5 h-3.5 text-zinc-500 shrink-0"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span>{activeSortLabel}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-zinc-500 transition-transform duration-150 ${
+                  sortMenuOpen ? 'rotate-180 text-zinc-300' : ''
+                }`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            </button>
+
+            <AnimatePresence>
+              {sortMenuOpen && (
+                <motion.div
+                  role="menu"
+                  initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                  transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                  className="absolute left-0 top-full mt-1.5 z-40 w-52 rounded-xl bg-[#161A22] border border-white/[0.1] shadow-[0_18px_40px_-10px_rgba(0,0,0,0.85)] p-1.5 space-y-0.5"
+                >
+                  {SORT_OPTIONS.map((opt) => {
+                    const active = sortBy === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        onClick={() => {
+                          handleSetSort(opt.id);
+                          setSortMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#668CFF]/15 text-zinc-100 font-medium'
+                            : 'text-zinc-300 hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        {active && (
+                          <Check className="w-3.5 h-3.5 text-[#8BA8FF] shrink-0" strokeWidth={2.2} />
+                        )}
+                      </button>
+                    );
+                  })}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           <div
@@ -794,9 +1198,9 @@ export function LibraryView() {
                 <div
                   key={item.id}
                   onContextMenu={!unlocked ? (e) => e.preventDefault() : undefined}
-                  className={`group relative aspect-square rounded-xl border transition-all duration-200 overflow-hidden flex flex-col justify-between ${
+                  className={`relative aspect-square rounded-xl border overflow-hidden flex flex-col justify-between ${
                     unlocked
-                      ? 'bg-[#14171F]/35 border-white/[0.07] hover:bg-[#151A26]/95 hover:border-[#668CFF]/55 hover:shadow-[0_0_24px_-6px_rgba(102,140,255,0.45)]'
+                      ? 'group bg-[#14171F]/35 border-white/[0.07] transition-all duration-200 hover:bg-[#151A26]/95 hover:border-[#668CFF]/55 hover:shadow-[0_0_24px_-6px_rgba(102,140,255,0.45)]'
                       : 'bg-[#0F1219]/65 border-white/[0.06] cursor-default select-none'
                   }`}
                 >
@@ -962,22 +1366,22 @@ export function LibraryView() {
                       {item.name}
                     </div>
 
-                    <div className="max-h-0 opacity-0 group-hover:max-h-28 group-hover:opacity-100 overflow-hidden transition-all duration-200">
-                      {!isUltraDense && (
-                        <div className="pt-0.5 text-[10px] text-zinc-400 tabular-nums truncate">
-                          <span className="font-mono uppercase">{displayExt}</span> ·{' '}
-                          {formatBytes(displayBytes)}
-                          {item.width > 0 && item.height > 0 ? ` · ${item.width}×${item.height}` : ''}
-                          {item.durationSec > 0 ? ` · ${formatDuration(item.durationSec)}` : ''}
-                        </div>
-                      )}
-                      {!isUltraDense && isHeavilyShrunk(item) && (
-                        <div className="pt-0.5 text-[9.5px] leading-tight text-amber-300/90">
-                          Ikona jest zmniejszona — po pobraniu wygląda lepiej.
-                        </div>
-                      )}
+                    {unlocked && (
+                      <div className="max-h-0 opacity-0 group-hover:max-h-28 group-hover:opacity-100 overflow-hidden transition-all duration-200">
+                        {!isUltraDense && (
+                          <div className="pt-0.5 text-[10px] text-zinc-400 tabular-nums truncate">
+                            <span className="font-mono uppercase">{displayExt}</span> ·{' '}
+                            {formatBytes(displayBytes)}
+                            {item.width > 0 && item.height > 0 ? ` · ${item.width}×${item.height}` : ''}
+                            {item.durationSec > 0 ? ` · ${formatDuration(item.durationSec)}` : ''}
+                          </div>
+                        )}
+                        {!isUltraDense && isHeavilyShrunk(item) && (
+                          <div className="pt-0.5 text-[9.5px] leading-tight text-amber-300/90">
+                            Ikona jest zmniejszona — po pobraniu wygląda lepiej.
+                          </div>
+                        )}
 
-                      {unlocked && (
                         <div className={`${isUltraDense ? 'pt-1' : 'pt-2'} flex items-center justify-between gap-0.5`}>
                           <div className="flex items-center gap-0.5">
                             <button
@@ -1029,8 +1433,8 @@ export function LibraryView() {
                             </button>
                           )}
                         </div>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               );

@@ -98,19 +98,151 @@ export async function convertWebpBlobToPng(blob: Blob): Promise<Blob> {
 
 export const MAX_PREVIEW_DATA_URL_CHARS = 28_000;
 
-export async function generateWatermarkedPreviewDataUrl(source: Blob): Promise<string> {
+function hashStringSeed(input: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function createSeededRng(seedStr: string): () => number {
+  let state = hashStringSeed(seedStr) || 0x9e3779b9;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const WATERMARK_PALETTE_ON_ICON: ReadonlyArray<string> = [
+  'rgba(255, 255, 255, 0.72)',
+  'rgba(102, 140, 255, 0.78)',
+  'rgba(56, 189, 248, 0.74)',
+  'rgba(245, 196, 81, 0.72)',
+  'rgba(251, 113, 133, 0.70)',
+  'rgba(16, 18, 24, 0.78)',
+];
+
+const WATERMARK_PALETTE_GLOBAL: ReadonlyArray<string> = [
+  'rgba(244, 244, 245, 0.42)',
+  'rgba(139, 168, 255, 0.46)',
+  'rgba(125, 211, 252, 0.42)',
+  'rgba(245, 196, 81, 0.36)',
+  'rgba(251, 113, 133, 0.34)',
+];
+
+const WATERMARK_BLENDS: ReadonlyArray<GlobalCompositeOperation> = [
+  'difference',
+  'overlay',
+  'hard-light',
+  'source-over',
+];
+
+function drawThinIntersectingGrid(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  rng: () => number,
+  mode: 'icon' | 'global',
+): void {
+  const cx = w / 2;
+  const cy = h / 2;
+  const span = Math.max(w, h) * 1.65;
+
+  const angleA = -0.35 - rng() * 0.45;
+  const angleB = angleA + 1.05 + rng() * 0.45;
+  const stepA = Math.max(10, Math.round(w * (mode === 'icon' ? 0.095 + rng() * 0.04 : 0.14 + rng() * 0.04)));
+  const stepB = Math.max(11, Math.round(w * (mode === 'icon' ? 0.105 + rng() * 0.04 : 0.16 + rng() * 0.05)));
+
+  const drawSet = (angle: number, step: number, phase: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+
+    let lineIdx = 0;
+    for (let y = -span; y <= span; y += step) {
+      const jitter = (rng() - 0.5) * (step * 0.28);
+      const yPos = y + phase + jitter;
+      if (mode === 'icon') {
+        ctx.globalCompositeOperation = lineIdx % 3 === 0 ? 'difference' : 'overlay';
+        ctx.strokeStyle =
+          lineIdx % 3 === 0
+            ? 'rgba(255, 255, 255, 0.45)'
+            : lineIdx % 2 === 0
+              ? 'rgba(102, 140, 255, 0.55)'
+              : 'rgba(12, 14, 18, 0.65)';
+        ctx.lineWidth = lineIdx % 4 === 0 ? 1.35 : 0.9;
+      } else {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.strokeStyle =
+          lineIdx % 2 === 0 ? 'rgba(244, 244, 245, 0.11)' : 'rgba(102, 140, 255, 0.14)';
+        ctx.lineWidth = 0.75;
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(-span, yPos);
+      ctx.lineTo(span, yPos);
+      ctx.stroke();
+      lineIdx += 1;
+    }
+    ctx.restore();
+  };
+
+  drawSet(angleA, stepA, (rng() - 0.5) * stepA);
+  drawSet(angleB, stepB, (rng() - 0.5) * stepB);
+
+  // Add 3 extra diagonal lines cutting sharply across the very center of the icon
+  if (mode === 'icon') {
+    ctx.save();
+    ctx.translate(cx, cy);
+    for (let i = 0; i < 3; i += 1) {
+      ctx.save();
+      ctx.rotate(-0.9 + rng() * 1.8);
+      ctx.globalCompositeOperation = i === 0 ? 'difference' : 'source-over';
+      ctx.strokeStyle =
+        i === 0
+          ? 'rgba(255, 255, 255, 0.5)'
+          : i === 1
+            ? 'rgba(251, 113, 133, 0.42)'
+            : 'rgba(10, 12, 16, 0.55)';
+      ctx.lineWidth = 1.1;
+      const offset = (rng() - 0.5) * (h * 0.24);
+      ctx.beginPath();
+      ctx.moveTo(-span, offset);
+      ctx.lineTo(span, offset);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+export async function generateWatermarkedPreviewDataUrl(
+  source: Blob,
+  seed?: string,
+): Promise<string> {
   try {
     const img = await loadImageElement(source);
     const naturalW = Math.max(1, img.naturalWidth || 1);
     const naturalH = Math.max(1, img.naturalHeight || 1);
+    const seedKey = seed || `${source.size}:${source.type}:${naturalW}x${naturalH}`;
+
     const sizes = [
-      { maxDim: 200, quality: 0.68 },
-      { maxDim: 160, quality: 0.56 },
-      { maxDim: 120, quality: 0.46 },
+      { maxDim: 200, quality: 0.66 },
+      { maxDim: 200, quality: 0.52 },
+      { maxDim: 176, quality: 0.52 },
+      { maxDim: 160, quality: 0.48 },
+      { maxDim: 140, quality: 0.46 },
+      { maxDim: 120, quality: 0.44 },
       { maxDim: 96, quality: 0.38 },
     ];
 
     for (const { maxDim, quality } of sizes) {
+      const rng = createSeededRng(seedKey);
       const w = maxDim;
       const h = maxDim;
       const canvas = document.createElement('canvas');
@@ -119,9 +251,29 @@ export async function generateWatermarkedPreviewDataUrl(source: Blob): Promise<s
       const ctx = canvas.getContext('2d');
       if (!ctx) continue;
 
-      ctx.imageSmoothingEnabled = Math.max(naturalW, naturalH) > 64;
+      const fxCanvas = document.createElement('canvas');
+      fxCanvas.width = w;
+      fxCanvas.height = h;
+      const fxCtx = fxCanvas.getContext('2d');
+
+      const maskCanvas = document.createElement('canvas');
+      maskCanvas.width = w;
+      maskCanvas.height = h;
+      const maskCtx = maskCanvas.getContext('2d');
+
+      if (!fxCtx || !maskCtx) continue;
+
+      const smooth = Math.max(naturalW, naturalH) > 64;
+      ctx.imageSmoothingEnabled = smooth;
       ctx.imageSmoothingQuality = 'high';
+      fxCtx.imageSmoothingEnabled = smooth;
+      fxCtx.imageSmoothingQuality = 'high';
+      maskCtx.imageSmoothingEnabled = smooth;
+      maskCtx.imageSmoothingQuality = 'high';
+
       ctx.clearRect(0, 0, w, h);
+      fxCtx.clearRect(0, 0, w, h);
+      maskCtx.clearRect(0, 0, w, h);
 
       // Fit image centered cleanly
       const drawScale = Math.min((w * 0.86) / naturalW, (h * 0.86) / naturalH);
@@ -129,29 +281,90 @@ export async function generateWatermarkedPreviewDataUrl(source: Blob): Promise<s
       const dh = Math.max(1, Math.round(naturalH * drawScale));
       const dx = Math.round((w - dw) / 2);
       const dy = Math.round((h - dh) / 2);
-      ctx.globalAlpha = 0.82;
-      ctx.drawImage(img, dx, dy, dw, dh);
-      ctx.globalAlpha = 1;
 
-      // Bake diagonal repeating WYX-STUDIO watermark directly into the single preview image
+      // Alpha silhouette mask
+      maskCtx.drawImage(img, dx, dy, dw, dh);
+
+      // Base icon with strong anti-AI interference clipped strictly to icon pixels
+      fxCtx.drawImage(img, dx, dy, dw, dh);
+      drawThinIntersectingGrid(fxCtx, w, h, rng, 'icon');
+
+      // Irregular multi-color, multi-size, multi-angle bold stamps using difference/overlay over icon pixels
+      const iconStamps = 9;
+      for (let i = 0; i < iconStamps; i += 1) {
+        const fontSize = Math.max(10, Math.round(Math.min(w, h) * (0.088 + rng() * 0.068)));
+        const angle = -0.82 + rng() * 1.48;
+        const px = dx + dw * (0.12 + rng() * 0.76);
+        const py = dy + dh * (0.12 + rng() * 0.76);
+        const blend = WATERMARK_BLENDS[Math.floor(rng() * WATERMARK_BLENDS.length)];
+        const fillColor =
+          WATERMARK_PALETTE_ON_ICON[Math.floor(rng() * WATERMARK_PALETTE_ON_ICON.length)];
+
+        fxCtx.save();
+        fxCtx.translate(px, py);
+        fxCtx.rotate(angle);
+        fxCtx.globalCompositeOperation = blend;
+        fxCtx.font = `800 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+        fxCtx.textAlign = 'center';
+        fxCtx.textBaseline = 'middle';
+        fxCtx.lineWidth = Math.max(1, fontSize * 0.09);
+        fxCtx.strokeStyle =
+          blend === 'difference' ? 'rgba(255, 255, 255, 0.55)' : 'rgba(10, 12, 16, 0.72)';
+        fxCtx.strokeText('WYX-STUDIO', 0, 0);
+        fxCtx.fillStyle = fillColor;
+        fxCtx.fillText('WYX-STUDIO', 0, 0);
+        fxCtx.restore();
+      }
+
+      // Clip all difference/overlay icon damage strictly to original icon alpha (no boxy background artifacts)
+      fxCtx.save();
+      fxCtx.globalCompositeOperation = 'destination-in';
+      fxCtx.drawImage(maskCanvas, 0, 0);
+      fxCtx.restore();
+
+      // Layer 1: full-canvas subtle crisscrossing thin grid corner-to-corner
+      drawThinIntersectingGrid(ctx, w, h, rng, 'global');
+
+      // Layer 2: protected icon
+      ctx.save();
+      ctx.globalAlpha = 0.88;
+      ctx.drawImage(fxCanvas, 0, 0);
+      ctx.restore();
+
+      // Layer 3: irregular full-tile corner-to-corner WYX-STUDIO layer (no empty corners)
       ctx.save();
       ctx.translate(w / 2, h / 2);
-      ctx.rotate(-0.45);
-      const fontSize = Math.max(11, Math.round(Math.min(w, h) * 0.1));
-      ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const stepX = fontSize * 7.6;
-      const stepY = fontSize * 2.7;
-      const span = Math.max(w, h) * 1.8;
+      const baseAngle = -0.36 - rng() * 0.24;
+      ctx.rotate(baseAngle);
+      const baseFont = Math.max(9, Math.round(Math.min(w, h) * 0.092));
+      const stepX = baseFont * 7.2;
+      const stepY = baseFont * 2.55;
+      const span = Math.max(w, h) * 1.85;
+      let row = 0;
       for (let y = -span; y <= span; y += stepY) {
-        const rowShift = Math.round(Math.abs(y / stepY)) % 2 === 1 ? stepX / 2 : 0;
+        const rowShift = (row % 2 === 1 ? stepX * 0.5 : 0) + (rng() - 0.5) * (stepX * 0.22);
         for (let x = -span; x <= span; x += stepX) {
-          ctx.fillStyle = 'rgba(10, 12, 16, 0.65)';
-          ctx.fillText('WYX-STUDIO', x + rowShift + 1, y + 1);
-          ctx.fillStyle = 'rgba(244, 244, 245, 0.58)';
-          ctx.fillText('WYX-STUDIO', x + rowShift, y);
+          const jitterX = (rng() - 0.5) * (baseFont * 1.4);
+          const jitterY = (rng() - 0.5) * (baseFont * 0.9);
+          const localSize = Math.max(8, Math.round(baseFont * (0.86 + rng() * 0.34)));
+          const localAngle = (rng() - 0.5) * 0.34;
+          const color =
+            WATERMARK_PALETTE_GLOBAL[Math.floor(rng() * WATERMARK_PALETTE_GLOBAL.length)];
+
+          ctx.save();
+          ctx.translate(x + rowShift + jitterX, y + jitterY);
+          ctx.rotate(localAngle);
+          ctx.font = `800 ${localSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(8, 10, 14, 0.62)';
+          ctx.strokeText('WYX-STUDIO', 0, 0);
+          ctx.fillStyle = color;
+          ctx.fillText('WYX-STUDIO', 0, 0);
+          ctx.restore();
         }
+        row += 1;
       }
       ctx.restore();
 

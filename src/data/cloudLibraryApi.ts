@@ -218,7 +218,12 @@ export async function uploadCompressedLibraryAsset(params: {
   const pixelated = kind === 'image' && width > 0 && height > 0 && width <= 128 && height <= 128;
   const tag = (params.tag || '').trim().slice(0, 80);
   const previewDataUrl =
-    kind === 'image' ? await generateWatermarkedPreviewDataUrl(params.file) : '';
+    kind === 'image'
+      ? await generateWatermarkedPreviewDataUrl(
+          params.file,
+          `${params.ownerId}:${params.file.name}:${params.file.size}`,
+        )
+      : '';
 
   const catalogDoc = {
     ownerId: params.ownerId,
