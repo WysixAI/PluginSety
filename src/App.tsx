@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
@@ -68,10 +68,69 @@ const CATEGORIES: Category[] = [
   { id: 'admin-panel', label: 'Admin Panel', icon: ShieldCheck, ownerOnly: true },
 ];
 
+const CATEGORY_IDS = new Set<CategoryId>(CATEGORIES.map((c) => c.id));
+
+function parseCategoryFromPath(pathname: string): CategoryId | null {
+  const cleaned = pathname.replace(/\/+$/, '').toLowerCase();
+  if (!cleaned || cleaned === '/') return null;
+  const slug = cleaned.startsWith('/') ? cleaned.slice(1) : cleaned;
+  if (CATEGORY_IDS.has(slug as CategoryId)) return slug as CategoryId;
+  return null;
+}
+
+function getCategoryPath(category: CategoryId): string {
+  return `/${category}`;
+}
+
 export default function App() {
-  const [activeCategory, setActiveCategory] = useState<CategoryId>('dashboard');
+  const [activeCategory, setActiveCategory] = useState<CategoryId>(
+    () => parseCategoryFromPath(window.location.pathname) ?? 'dashboard',
+  );
   const { user, isOwner, userRole, authReady, isSigningIn, authError, signInWithGoogle, signOut } =
     useAuth();
+
+  const navigateTo = useCallback((category: CategoryId, replace = false) => {
+    setActiveCategory(category);
+    const targetPath = getCategoryPath(category);
+    if (window.location.pathname !== targetPath) {
+      const nextUrl = `${targetPath}${window.location.search}${window.location.hash}`;
+      if (replace) {
+        window.history.replaceState(null, '', nextUrl);
+      } else {
+        window.history.pushState(null, '', nextUrl);
+      }
+    }
+  }, []);
+
+  // Immediately redirect root "/" or unknown paths to "/dashboard" and keep browser back/forward in sync
+  useEffect(() => {
+    const parsed = parseCategoryFromPath(window.location.pathname);
+    if (!parsed) {
+      window.history.replaceState(
+        null,
+        '',
+        `/dashboard${window.location.search}${window.location.hash}`,
+      );
+      setActiveCategory('dashboard');
+    }
+
+    const handlePopState = () => {
+      const next = parseCategoryFromPath(window.location.pathname);
+      if (next) {
+        setActiveCategory(next);
+      } else {
+        window.history.replaceState(
+          null,
+          '',
+          `/dashboard${window.location.search}${window.location.hash}`,
+        );
+        setActiveCategory('dashboard');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   const visibleCategories = useMemo(
     () =>
@@ -86,10 +145,11 @@ export default function App() {
   const currentCategory: CategoryId = canAccessActive ? activeCategory : 'dashboard';
 
   useEffect(() => {
+    if (!authReady) return;
     if (!canAccessActive && activeCategory !== 'dashboard') {
-      setActiveCategory('dashboard');
+      navigateTo('dashboard', true);
     }
-  }, [canAccessActive, activeCategory]);
+  }, [authReady, canAccessActive, activeCategory, navigateTo]);
 
   return (
     <div className="h-screen w-full bg-[#0E1014] text-zinc-100 flex flex-col md:flex-row overflow-hidden">
@@ -104,7 +164,7 @@ export default function App() {
               <button
                 key={category.id}
                 type="button"
-                onClick={() => setActiveCategory(category.id)}
+                onClick={() => navigateTo(category.id)}
                 aria-current={isActive ? 'page' : undefined}
                 className={`relative inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF] ${
                   isActive
@@ -159,7 +219,7 @@ export default function App() {
               <button
                 key={category.id}
                 type="button"
-                onClick={() => setActiveCategory(category.id)}
+                onClick={() => navigateTo(category.id)}
                 aria-current={isActive ? 'page' : undefined}
                 className={`group relative w-full flex items-center gap-3 min-h-[40px] px-3 py-2 rounded-lg text-sm font-medium tracking-[0.01em] whitespace-nowrap shrink-0 border transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF] ${
                   isActive
@@ -255,7 +315,9 @@ export default function App() {
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               className="h-full w-full"
             >
-              {currentCategory === 'dashboard' && (
+              {!authReady && !canAccessActive ? (
+                <div className="p-6 md:p-8 text-xs text-zinc-500">Ładowanie widoku...</div>
+              ) : currentCategory === 'dashboard' && (
                 <section aria-label="Dashboard" className="h-full w-full p-6 md:p-8 lg:p-10">
                   <div className="w-full space-y-6">
                     {!user && (
@@ -335,7 +397,7 @@ export default function App() {
                           <button
                             key={id}
                             type="button"
-                            onClick={() => setActiveCategory(id)}
+                            onClick={() => navigateTo(id)}
                             className="ui-stroke-card wyx-surface-rays group w-full h-full rounded-xl bg-[#14171F]/90 border border-white/[0.08] p-4 text-left flex flex-col gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#668CFF]"
                           >
                             <div className="flex items-center justify-between gap-2 w-full">
@@ -369,7 +431,7 @@ export default function App() {
                   {currentCategory === 'library' && <LibraryView />}
                   {isOwner && currentCategory === 'skill-creator' && <SkillCreatorView />}
                   {isOwner && currentCategory === 'publish' && (
-                    <PublishView onOpenCreator={() => setActiveCategory('creator')} />
+                    <PublishView onOpenCreator={() => navigateTo('creator')} />
                   )}
                   {isOwner && currentCategory === 'licence' && <LicenceView />}
                   {isOwner && currentCategory === 'admin-panel' && <AdminPanelView />}
